@@ -1,5 +1,5 @@
 # J.A.R.V.I.S. Console
 
-Static GitHub Pages frontend for the J.A.R.V.I.S. desktop assistant.
+Public page: https://astrawang0511.github.io/jarvis-voice-console/
 
-The site does not contain API credentials. Desktop control and AI requests use the companion bridge running on the computer that opens the page.
+This repository contains the static GitHub Pages frontend. The page does not contain AI credentials. AI requests and desktop actions use the companion bridge running on the computer that opens the page. The bridge must be running locally for those features.
