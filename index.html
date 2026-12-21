@@ -1079,6 +1079,12 @@ function startLocalWake(){
     localWakeChunk();
   }).catch(function(e){localVoiceActive=false;addLog('WARN','麦克风权限不可用：'+(e&&e.name||'unknown'));});
 }
+function stopLocalWake(message){
+  localVoiceActive=false;
+  if(localVoiceRecorder){localVoiceRecorder.onstop=null;if(localVoiceRecorder.state==='recording'){try{localVoiceRecorder.stop();}catch(e){}}localVoiceRecorder=null;}
+  if(localVoiceStream){localVoiceStream.getTracks().forEach(function(t){t.stop();});localVoiceStream=null;}
+  if(message){addLog('WARN',message);hintEl.textContent='在线语音转写暂不可用，请检查连接后重新开启麦克风';}
+}
 function localWakeChunk(){
   if(!wakeMode||!localVoiceActive||!localVoiceStream)return;
   var chunks=[], mime=MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?'audio/webm;codecs=opus':'audio/webm';
@@ -1088,12 +1094,16 @@ function localWakeChunk(){
     localVoiceRecorder.onstop=function(){
       localVoiceRecorder=null;
       var blob=new Blob(chunks,{type:'audio/webm'});chunks=[];
-      if(blob.size>1200){fetch(BRIDGE+'/transcribe?lang='+encodeURIComponent(LANG),{method:'POST',headers:{'Content-Type':'audio/webm'},body:blob}).then(function(r){return r.json();}).then(function(j){if(j.ok&&j.text){var alt={transcript:j.text,confidence:.75},res=[alt];res.isFinal=true;onWake({resultIndex:0,results:[res]});}else if(j.error){addLog('WARN','在线语音转写失败：'+j.error);}}).catch(function(){addLog('WARN','本机代理或在线转写服务不可用');}).finally(function(){if(wakeMode&&localVoiceActive)setTimeout(localWakeChunk,200);});}
-      else if(wakeMode&&localVoiceActive)setTimeout(localWakeChunk,200);
+      if(blob.size>1200){
+        fetch(BRIDGE+'/transcribe?lang='+encodeURIComponent(LANG),{method:'POST',headers:{'Content-Type':'audio/webm'},body:blob})
+          .then(function(r){return r.json().then(function(j){return {ok:r.ok,data:j};});})
+          .then(function(x){if(!x.ok||!x.data.ok)throw new Error(x.data.error||'转写请求失败');if(x.data.text){var alt={transcript:x.data.text,confidence:.75},res=[alt];res.isFinal=true;onWake({resultIndex:0,results:[res]});}if(wakeMode&&localVoiceActive)setTimeout(localWakeChunk,200);})
+          .catch(function(e){stopLocalWake('在线语音转写失败：'+String(e&&e.message||'连接失败').slice(0,120));});
+      }else if(wakeMode&&localVoiceActive)setTimeout(localWakeChunk,200);
     };
     localVoiceRecorder.start();
     setTimeout(function(){if(localVoiceRecorder&&localVoiceRecorder.state==='recording')localVoiceRecorder.stop();},4200);
-  }catch(e){addLog('WARN','无法开始麦克风录音：'+(e&&e.message||''));localVoiceActive=false;}
+  }catch(e){stopLocalWake('无法开始麦克风录音：'+(e&&e.message||''));}
 }
 function startWake(){
   if(!SR){ startLocalWake(); return; }
@@ -1113,7 +1123,7 @@ function startWake(){
           addLog('WARN','未检测到麦克风设备，请检查麦克风是否连接并被系统启用');
           try{ setWake(false); }catch(_){}
         } else if(er==='network'){
-          addLog('WARN','浏览器语音服务不可达，切换到网页麦克风转写'); startLocalWake();
+          addLog('WARN','浏览器在线识别服务不可达，切换到语音转写'); startLocalWake();
         }
       }
     };
