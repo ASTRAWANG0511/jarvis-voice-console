@@ -1,0 +1,1518 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>J.A.R.V.I.S. 智能语音控制台</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@300;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#03060a;
+  --bg2:#061019;
+  --panel:rgba(9,23,31,.52);
+  --cyan:#39e8ff;
+  --teal:#17ffc6;
+  --dim:#3d6f7f;
+  --txt:#b6e6f4;
+  --amber:#ffbe5c;
+  --red:#ff5470;
+  --ok:#57ff9f;
+  --line:rgba(57,232,255,.16);
+  --line-2:rgba(57,232,255,.32);
+  --font-d:'Chakra Petch',"Microsoft YaHei",system-ui,sans-serif;
+  --font-m:'Share Tech Mono',"Cascadia Mono",Consolas,ui-monospace,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--bg);
+  color:var(--txt);
+  font-family:var(--font-d);
+  overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+}
+
+/* ============ 背景层 ============ */
+.bg-grid,.bg-glow,.bg-scan,.bg-vignette,.grain{position:fixed;inset:0;pointer-events:none}
+.bg-glow{
+  background:
+    radial-gradient(60% 55% at 50% 46%,rgba(23,255,198,.10),transparent 62%),
+    radial-gradient(50% 50% at 50% 50%,rgba(57,232,255,.10),transparent 70%),
+    radial-gradient(120% 90% at 50% 120%,rgba(6,26,38,.9),transparent 60%),
+    linear-gradient(180deg,rgba(3,6,10,.46),rgba(4,11,18,.38) 55%,rgba(2,6,10,.62)),
+    url('jarvis_interface.png') center center / cover no-repeat;
+}
+.bg-grid{
+  background-image:
+    linear-gradient(rgba(57,232,255,.055) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(57,232,255,.055) 1px,transparent 1px);
+  background-size:46px 46px;
+  mask-image:radial-gradient(85% 75% at 50% 48%,#000 15%,transparent 85%);
+  -webkit-mask-image:radial-gradient(85% 75% at 50% 48%,#000 15%,transparent 85%);
+  animation:gridDrift 22s linear infinite;
+}
+@keyframes gridDrift{to{background-position:46px 46px,46px 46px}}
+.bg-scan{
+  background:repeating-linear-gradient(180deg,rgba(255,255,255,.028) 0 1px,transparent 1px 3px);
+  opacity:.55;mix-blend-mode:overlay;
+}
+.bg-scan::after{
+  content:"";position:absolute;left:0;right:0;height:34%;
+  background:linear-gradient(180deg,transparent,rgba(57,232,255,.055),transparent);
+  animation:sweep 7.5s cubic-bezier(.5,0,.5,1) infinite;
+}
+@keyframes sweep{0%{transform:translateY(-120%)}100%{transform:translateY(420%)}}
+.bg-vignette{
+  background:radial-gradient(120% 100% at 50% 50%,transparent 45%,rgba(0,0,0,.55) 88%,rgba(0,0,0,.85));
+}
+.grain{
+  opacity:.045;mix-blend-mode:overlay;z-index:70;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/></filter><rect width='140' height='140' filter='url(%23n)' opacity='0.9'/></svg>");
+  animation:grainShift .6s steps(3) infinite;
+}
+@keyframes grainShift{0%{transform:translate(0,0)}33%{transform:translate(-2%,1%)}66%{transform:translate(1%,-2%)}100%{transform:translate(0,0)}}
+
+/* ============ 布局 ============ */
+.deck{
+  position:relative;z-index:10;height:100%;
+  display:grid;
+  grid-template-rows:auto 1fr auto;
+  gap:14px;
+  padding:16px 20px 18px;
+  opacity:0;transition:opacity .8s ease;
+}
+.deck.on{opacity:1}
+
+/* ---------- 顶栏 ---------- */
+.topbar{
+  display:flex;align-items:center;gap:18px;
+  padding:10px 16px;
+  border:1px solid var(--line);
+  background:linear-gradient(180deg,rgba(9,23,31,.7),rgba(6,15,21,.35));
+  backdrop-filter:blur(6px);
+  position:relative;
+  clip-path:polygon(0 10px,10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px));
+}
+.topbar::after{
+  content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;
+  background:linear-gradient(90deg,transparent,var(--cyan),transparent);opacity:.5;
+}
+.brand{display:flex;align-items:center;gap:12px;min-width:250px}
+.brand svg{filter:drop-shadow(0 0 6px rgba(57,232,255,.8))}
+.brand .bm{display:flex;flex-direction:column;line-height:1.15}
+.brand .bm b{font-size:16px;font-weight:700;letter-spacing:.24em;color:#e8fbff}
+.brand .bm span{font-family:var(--font-m);font-size:9.5px;letter-spacing:.28em;color:var(--dim)}
+
+.chips{display:flex;gap:10px;flex:1;justify-content:center;flex-wrap:wrap}
+.chip{
+  display:flex;align-items:center;gap:8px;
+  font-family:var(--font-m);font-size:10.5px;letter-spacing:.18em;color:var(--txt);
+  border:1px solid var(--line);background:rgba(57,232,255,.04);
+  padding:5px 11px;text-transform:uppercase;
+}
+.chip i{width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok);animation:pip 1.8s ease-in-out infinite}
+.chip.warn i{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+.chip.crit i{background:var(--red);box-shadow:0 0 8px var(--red)}
+@keyframes pip{0%,100%{opacity:1}50%{opacity:.25}}
+
+.clockbox{text-align:right;min-width:190px}
+.clockbox .t{font-family:var(--font-m);font-size:20px;letter-spacing:.14em;color:#e6fbff;text-shadow:0 0 14px rgba(57,232,255,.6)}
+.clockbox .d{font-family:var(--font-m);font-size:10px;letter-spacing:.3em;color:var(--dim)}
+
+/* ---------- 主舞台 ---------- */
+.stage{
+  display:grid;grid-template-columns:330px minmax(420px,1fr) 372px;gap:14px;min-height:0;
+}
+.panel{
+  position:relative;min-height:0;display:flex;flex-direction:column;
+  border:1px solid var(--line);
+  background:
+    linear-gradient(180deg,rgba(9,23,31,.62),rgba(5,13,19,.42));
+  backdrop-filter:blur(5px);
+  clip-path:polygon(0 14px,14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%);
+}
+.panel::before,.panel::after{
+  content:"";position:absolute;width:26px;height:26px;pointer-events:none;opacity:.85;
+}
+.panel::before{top:-1px;left:-1px;border-top:2px solid var(--cyan);border-left:2px solid var(--cyan)}
+.panel::after{bottom:-1px;right:-1px;border-bottom:2px solid var(--cyan);border-right:2px solid var(--cyan)}
+
+.phead{
+  display:flex;align-items:center;gap:10px;
+  padding:11px 14px;border-bottom:1px solid var(--line);
+  background:linear-gradient(90deg,rgba(57,232,255,.10),transparent 70%);
+}
+.phead .sq{width:8px;height:8px;background:var(--teal);box-shadow:0 0 10px var(--teal);animation:pip 2.2s ease-in-out infinite}
+.phead h2{font-size:11.5px;font-weight:600;letter-spacing:.26em;color:#d8f7ff;text-transform:uppercase}
+.phead .tag{margin-left:auto;font-family:var(--font-m);font-size:9.5px;letter-spacing:.2em;color:var(--dim)}
+
+.pbody{padding:12px;overflow:auto;flex:1;min-height:0;scrollbar-width:thin;scrollbar-color:rgba(57,232,255,.35) transparent}
+.pbody::-webkit-scrollbar{width:5px}
+.pbody::-webkit-scrollbar-thumb{background:rgba(57,232,255,.32)}
+.pbody::-webkit-scrollbar-track{background:transparent}
+
+/* ---------- 任务列表 ---------- */
+.task{
+  position:relative;padding:10px 11px 11px;margin-bottom:9px;
+  border:1px solid rgba(57,232,255,.12);
+  background:linear-gradient(90deg,rgba(57,232,255,.055),rgba(57,232,255,.012));
+  animation:slideIn .45s cubic-bezier(.2,.9,.3,1) both;
+  overflow:hidden;
+}
+.task::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--dim)}
+.task.run::before{background:var(--teal);box-shadow:0 0 12px var(--teal)}
+.task.queue::before{background:rgba(57,232,255,.45)}
+.task.done::before{background:var(--ok)}
+.task.warn::before{background:var(--amber);box-shadow:0 0 12px var(--amber)}
+.task.run{background:linear-gradient(90deg,rgba(23,255,198,.10),rgba(23,255,198,.02))}
+@keyframes slideIn{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}
+.task .trow{display:flex;align-items:center;gap:8px;margin-bottom:7px}
+.task .tid{font-family:var(--font-m);font-size:9.5px;color:var(--dim);letter-spacing:.12em}
+.task .tname{font-size:12.5px;font-weight:500;color:#dff6ff;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task .tstate{font-family:var(--font-m);font-size:9px;letter-spacing:.16em;padding:2px 7px;border:1px solid currentColor;white-space:nowrap}
+.task.run .tstate{color:var(--teal)}
+.task.queue .tstate{color:rgba(57,232,255,.75)}
+.task.done .tstate{color:var(--ok)}
+.task.warn .tstate{color:var(--amber)}
+.bar{height:3px;background:rgba(57,232,255,.12);position:relative;overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,var(--cyan),var(--teal));box-shadow:0 0 10px rgba(23,255,198,.7)}
+.task.run .bar i{animation:none}
+.bar::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 7px,rgba(3,6,10,.85) 7px 8px)}
+.task .tmeta{display:flex;justify-content:space-between;margin-top:6px;font-family:var(--font-m);font-size:9.5px;color:var(--dim);letter-spacing:.1em}
+
+/* ---------- 中央核心 ---------- */
+.corewrap{
+  position:relative;display:flex;flex-direction:column;gap:12px;min-height:0;
+}
+.core-stage{
+  position:relative;flex:1;min-height:300px;
+  border:1px solid var(--line);
+  background:radial-gradient(60% 60% at 50% 50%,rgba(23,255,198,.06),transparent 70%),rgba(4,10,15,.35);
+  clip-path:polygon(0 16px,16px 0,calc(100% - 16px) 0,100% 16px,100% calc(100% - 16px),calc(100% - 16px) 100%,16px 100%,0 calc(100% - 16px));
+  overflow:hidden;
+}
+#core{position:absolute;inset:0;width:100%;height:100%}
+.core-center{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  text-align:center;pointer-events:none;width:60%;
+}
+.core-name{font-size:21px;font-weight:700;letter-spacing:.42em;color:#eafdff;text-shadow:0 0 18px rgba(57,232,255,.75);padding-left:.42em}
+.core-name span{color:var(--teal)}
+.core-state{font-family:var(--font-m);font-size:10.5px;letter-spacing:.34em;color:var(--cyan);margin-top:6px;text-transform:uppercase;opacity:.95}
+.core-pct{font-family:var(--font-m);font-size:12px;letter-spacing:.26em;color:var(--dim);margin-top:5px}
+
+.corner-read{position:absolute;font-family:var(--font-m);font-size:9.5px;letter-spacing:.18em;color:var(--dim);line-height:1.7}
+.corner-read b{color:var(--cyan);font-weight:400}
+.corner-read.tl{top:14px;left:16px}
+.corner-read.tr{top:14px;right:16px;text-align:right}
+.corner-read.bl{bottom:14px;left:16px}
+.corner-read.br{bottom:14px;right:16px;text-align:right}
+
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.stat{padding:9px 10px;border:1px solid var(--line);background:linear-gradient(180deg,rgba(57,232,255,.05),transparent)}
+.stat .k{font-family:var(--font-m);font-size:9px;letter-spacing:.2em;color:var(--dim);text-transform:uppercase}
+.stat .v{font-family:var(--font-m);font-size:16px;color:#e6fbff;margin:3px 0 6px;text-shadow:0 0 12px rgba(57,232,255,.45)}
+.stat .v small{font-size:9px;color:var(--dim);letter-spacing:.1em}
+.meter{height:2px;background:rgba(57,232,255,.13);position:relative;overflow:hidden}
+.meter i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,var(--cyan),var(--teal));transition:width .5s ease}
+
+.directive{
+  border:1px solid var(--line);padding:9px 12px;background:rgba(4,10,15,.4);
+  font-family:var(--font-m);font-size:11px;letter-spacing:.1em;color:var(--txt);
+  display:flex;gap:10px;align-items:baseline;min-height:38px;
+}
+.directive .lbl{color:var(--dim);letter-spacing:.22em;white-space:nowrap}
+.directive .txt{color:var(--teal)}
+.cursor-blink{display:inline-block;width:7px;height:12px;background:var(--teal);margin-left:3px;vertical-align:-1px;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* ---------- 日志 ---------- */
+#log{padding:10px 12px;flex:1;min-height:0;overflow-y:auto;font-family:var(--font-m);font-size:11px;line-height:1.75}
+#log::-webkit-scrollbar{width:5px}
+#log::-webkit-scrollbar-thumb{background:rgba(57,232,255,.32)}
+.ln{display:flex;gap:9px;padding:1.5px 0;animation:logIn .35s ease both;word-break:break-word}
+@keyframes logIn{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}
+.ln .ts{color:rgba(61,111,127,.95);flex:none}
+.ln .lv{flex:none;width:38px;letter-spacing:.1em}
+.ln .msg{color:#a7d9e8}
+.ln.INFO .lv{color:var(--cyan)}
+.ln.OK .lv{color:var(--ok)}
+.ln.WARN .lv{color:var(--amber)}
+.ln.EXEC .lv{color:#c79bff}
+.ln.DATA .lv{color:var(--teal)}
+.ln.WARN .msg{color:#ffd79a}
+.ln.OK .msg{color:#b9ffdd}
+.logfoot{
+  border-top:1px solid var(--line);padding:7px 12px;display:flex;gap:14px;
+  font-family:var(--font-m);font-size:9.5px;letter-spacing:.16em;color:var(--dim);
+}
+.logfoot b{color:var(--cyan);font-weight:400}
+
+/* ---------- 底部 dock ---------- */
+.dock{
+  display:flex;align-items:center;gap:18px;
+  border:1px solid var(--line);
+  background:linear-gradient(180deg,rgba(9,23,31,.6),rgba(6,15,21,.32));
+  backdrop-filter:blur(6px);
+  padding:10px 18px;
+  clip-path:polygon(0 10px,10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px));
+}
+.mic-wrap{position:relative;flex:none}
+.mic-btn{
+  position:relative;width:62px;height:62px;border-radius:50%;
+  border:1px solid rgba(57,232,255,.5);
+  background:radial-gradient(circle at 50% 35%,rgba(57,232,255,.24),rgba(6,20,28,.9));
+  color:var(--cyan);cursor:pointer;display:grid;place-items:center;
+  transition:transform .18s ease,box-shadow .3s ease,border-color .3s ease;
+  box-shadow:0 0 0 1px rgba(57,232,255,.08),0 0 22px rgba(57,232,255,.22),inset 0 0 18px rgba(57,232,255,.15);
+}
+.mic-btn:hover{transform:scale(1.05);border-color:var(--teal)}
+.mic-btn:active{transform:scale(.96)}
+.mic-btn svg{width:24px;height:24px;position:relative;z-index:2}
+.mic-btn .ring{position:absolute;inset:-1px;border-radius:50%;border:1px solid rgba(23,255,198,.5);opacity:0}
+.mic-btn.live{border-color:var(--teal);color:#dffff5;box-shadow:0 0 30px rgba(23,255,198,.55),inset 0 0 24px rgba(23,255,198,.3)}
+.mic-btn.live .ring{animation:ripple 1.6s ease-out infinite}
+.mic-btn.live .ring:nth-child(2){animation-delay:.55s}
+.mic-btn.live .ring:nth-child(3){animation-delay:1.1s}
+@keyframes ripple{0%{transform:scale(1);opacity:.85}100%{transform:scale(2.1);opacity:0}}
+
+.dock-mid{flex:1;min-width:0}
+.wave{display:flex;align-items:center;gap:3px;height:38px}
+.wave i{flex:1;background:linear-gradient(180deg,var(--teal),rgba(57,232,255,.25));height:8%;border-radius:1px;transition:height .09s linear;opacity:.85}
+.wave.idle i{animation:wv 2.6s ease-in-out infinite}
+.wave.idle i:nth-child(3n){animation-duration:3.4s}
+.wave.idle i:nth-child(5n){animation-duration:2.1s}
+@keyframes wv{0%,100%{height:9%}50%{height:52%}}
+.dock-hint{font-family:var(--font-m);font-size:10px;letter-spacing:.2em;color:var(--dim);margin-top:4px}
+.dock-hint b{color:var(--cyan);font-weight:400}
+
+.dock-right{display:flex;gap:10px;flex:none;align-items:center}
+.gauge{width:80px;height:auto;text-align:center}
+.gauge .gv{font-family:var(--font-m);font-size:14px;color:#e6fbff}
+.gauge .gk{font-family:var(--font-m);font-size:8.5px;letter-spacing:.18em;color:var(--dim)}
+
+/* ---------- 启动序列 ---------- */
+#boot{
+  position:fixed;inset:0;z-index:90;background:#03060a;
+  display:flex;align-items:center;justify-content:center;
+  transition:opacity .6s ease;
+}
+#boot.gone{opacity:0;pointer-events:none}
+.boot-inner{width:min(560px,80vw);font-family:var(--font-m);font-size:11.5px;color:var(--teal);letter-spacing:.08em;line-height:2}
+.boot-inner .bh{font-size:13px;letter-spacing:.4em;color:#dffff5;margin-bottom:14px;text-shadow:0 0 16px rgba(23,255,198,.7)}
+.boot-inner .bl{opacity:0;animation:bootLine .3s ease forwards}
+.boot-inner .bl span{color:var(--dim)}
+@keyframes bootLine{to{opacity:1}}
+.boot-bar{height:2px;background:rgba(23,255,198,.16);margin-top:16px;position:relative;overflow:hidden}
+.boot-bar i{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,var(--cyan),var(--teal));box-shadow:0 0 12px var(--teal);animation:bootFill 2.1s cubic-bezier(.4,0,.2,1) forwards}
+@keyframes bootFill{to{width:100%}}
+
+@media(max-width:1180px){
+  .stage{grid-template-columns:1fr;}
+  .stage>.panel{display:none}
+  .stats{grid-template-columns:repeat(2,1fr)}
+}
+</style>
+<style>
+.lang-btn{position:fixed;top:10px;right:12px;z-index:60;background:rgba(8,16,22,.82);color:#39e8ff;border:1px solid rgba(57,232,255,.5);border-radius:8px;padding:7px 12px;font:600 13px/1 'Share Tech Mono','Microsoft YaHei',monospace;letter-spacing:1px;cursor:pointer;backdrop-filter:blur(6px);box-shadow:0 0 12px rgba(57,232,255,.25)}
+.lang-btn:hover{background:rgba(57,232,255,.16)}
+.tr-btn{position:fixed;top:10px;right:118px;z-index:60;background:rgba(8,16,22,.82);color:#ffcf7a;border:1px solid rgba(255,207,122,.5);border-radius:8px;padding:7px 12px;font:600 13px/1 'Share Tech Mono','Microsoft YaHei',monospace;letter-spacing:1px;cursor:pointer;backdrop-filter:blur(6px);box-shadow:0 0 12px rgba(255,207,122,.22)}
+.tr-btn:hover{background:rgba(255,207,122,.16)}
+.tr-btn.live{color:#0a1418;background:#ffcf7a;border-color:#ffcf7a;animation:trPulse 1.6s ease-in-out infinite}
+@keyframes trPulse{0%,100%{box-shadow:0 0 12px rgba(255,207,122,.45)}50%{box-shadow:0 0 22px rgba(255,207,122,.85)}}
+#bridgeWarn{display:none;position:fixed;top:0;left:0;right:0;z-index:96;background:linear-gradient(90deg,#2a0a12,#3a0d18);color:#ff9fb2;border-bottom:1px solid #ff5470;font:600 13px/1.7 'Share Tech Mono','Microsoft YaHei',monospace;letter-spacing:.4px;padding:10px 16px;text-align:center;backdrop-filter:blur(4px);box-shadow:0 2px 18px rgba(255,84,112,.35)}
+#bridgeWarn b{color:#ffd0db}
+#bridgeWarn.show{display:block;animation:bwIn .3s ease}
+@keyframes bwIn{from{transform:translateY(-100%);opacity:0}to{transform:none;opacity:1}}
+</style>
+<style>
+/* Reference console layout */
+:root{--bg:#020811;--bg2:#031521;--panel:rgba(2,15,26,.78);--cyan:#42dfff;--teal:#00d9ff;--dim:#68a5bb;--txt:#d6f2fb;--line:rgba(45,198,255,.34);--line-2:rgba(45,198,255,.62)}
+body{background:#020811}
+.bg-glow{background:radial-gradient(55% 52% at 50% 46%,rgba(0,95,160,.17),transparent 70%),linear-gradient(180deg,rgba(1,8,16,.58),rgba(1,9,17,.48) 55%,rgba(1,6,13,.7)),url('jarvis_interface.png') center center/cover no-repeat}
+.bg-grid{opacity:.3}.bg-scan{opacity:.22}.bg-vignette{background:radial-gradient(120% 100% at 50% 50%,transparent 40%,rgba(0,0,0,.42) 90%)}
+.deck{grid-template-rows:auto minmax(0,1fr) auto;gap:12px;padding:14px 18px 16px}
+.topbar{min-height:72px;border:1px solid rgba(54,197,255,.52);border-radius:17px;clip-path:none;padding:10px 18px;background:linear-gradient(180deg,rgba(2,17,29,.88),rgba(1,10,19,.72));box-shadow:inset 0 0 28px rgba(0,121,185,.16),0 0 18px rgba(0,148,220,.12)}
+.brand{min-width:230px}.brand .bm b{letter-spacing:.18em;font-size:18px}.brand .bm span{letter-spacing:.12em}
+.nav-tabs{display:flex;align-items:center;justify-content:center;flex:1;min-width:350px;border:1px solid rgba(50,187,236,.3);border-radius:9px;background:rgba(1,15,25,.55);padding:3px 8px}
+.nav-tab{flex:1;border:0;border-right:1px solid rgba(55,186,229,.28);background:transparent;color:#b9eafa;padding:9px 10px;font:500 11px var(--font-m);letter-spacing:.12em;cursor:pointer;transition:.2s}
+.nav-tab:last-child{border-right:0}.nav-tab:hover,.nav-tab.active{color:#fff;text-shadow:0 0 10px #28cfff;background:linear-gradient(180deg,rgba(11,157,212,.24),rgba(11,157,212,.04))}
+.chips{gap:6px;flex:initial}.chip{font-size:9px;letter-spacing:.08em;padding:5px 7px}.clockbox{min-width:112px}.clockbox .t{font-size:18px}
+.stage{grid-template-columns:minmax(245px,.82fr) minmax(400px,1.55fr) minmax(270px,.82fr);gap:12px}
+.panel{clip-path:none;border:1px solid rgba(43,193,255,.55);border-radius:14px;background:linear-gradient(180deg,rgba(1,21,34,.86),rgba(1,11,21,.82));backdrop-filter:blur(9px);box-shadow:inset 0 0 24px rgba(0,120,181,.12),0 0 16px rgba(0,164,233,.13)}
+.panel::before,.panel::after{width:30px;height:30px;opacity:1}.panel::before{border-top:2px solid #27d8ff;border-left:2px solid #27d8ff}.panel::after{border-bottom:2px solid #27d8ff;border-right:2px solid #27d8ff}
+.phead{min-height:50px;padding:12px 15px;background:linear-gradient(90deg,rgba(0,155,211,.18),transparent 86%)}.phead h2{font-size:13px;letter-spacing:.13em}.phead .tag{font-size:10px;color:#59dafa}
+.pbody{padding:12px}.task{border-color:rgba(45,196,255,.22);background:linear-gradient(90deg,rgba(0,125,177,.13),rgba(0,55,89,.08));padding:11px 12px;margin-bottom:9px}.task .tname{font-size:12px}.task .tstate{border-radius:3px}
+.corewrap{gap:10px}.core-stage{border:1px solid rgba(39,191,255,.48);border-radius:14px;background:linear-gradient(rgba(0,12,22,.27),rgba(0,12,22,.48)),url('jarvis_interface.png') center 42%/auto 155% no-repeat;box-shadow:inset 0 0 32px rgba(0,142,213,.14),0 0 20px rgba(0,136,201,.15)}
+.core-name{font-size:25px;letter-spacing:.25em}.core-state{letter-spacing:.2em}.corner-read{color:#72c6df}.stats{gap:9px}.stat{border:1px solid rgba(45,193,247,.42);border-radius:8px;background:linear-gradient(180deg,rgba(1,35,52,.88),rgba(1,13,23,.8));padding:10px 12px;box-shadow:inset 0 0 18px rgba(0,137,202,.12)}.stat .k{color:#8abbd0;font-size:9px}.stat .v{font-size:20px}
+.directive{border:1px solid rgba(45,193,247,.3);border-radius:8px;background:rgba(1,14,23,.62);padding:9px 12px}
+#log{font-size:11px;line-height:1.85;background:rgba(0,7,13,.16)}.logfoot{color:#72a9bd}
+.dock{min-height:94px;border:1px solid rgba(43,193,255,.56);border-radius:16px;clip-path:none;padding:10px 18px;background:linear-gradient(180deg,rgba(1,21,34,.9),rgba(1,10,19,.84));box-shadow:inset 0 0 28px rgba(0,137,199,.14),0 0 18px rgba(0,143,206,.14)}
+.mic-btn{width:72px;height:72px;border-color:rgba(45,205,255,.76);background:radial-gradient(circle at 50% 35%,rgba(0,159,223,.28),rgba(2,14,24,.96));box-shadow:0 0 22px rgba(0,177,255,.3),inset 0 0 20px rgba(0,176,255,.19)}
+.dock-hint{letter-spacing:.1em;color:#9bc6d5}.gauge{width:92px}.gauge .gv{font-size:17px;color:#e5faff}.gauge .gk{font-size:9px;color:#69c2dd}
+.deck.view-analysis .stage>.panel{opacity:.22;filter:saturate(.55)}.deck.view-control .stage>.panel:last-child{opacity:.22;filter:saturate(.55)}.deck.view-logs .stage>.panel:first-child,.deck.view-logs .corewrap{opacity:.22;filter:saturate(.55)}
+@media(max-width:1180px) and (min-width:901px){.stage{grid-template-columns:minmax(215px,.78fr) minmax(0,1.5fr)}.stage>.panel:first-child{display:flex}.stage>.panel:last-child{display:none}}
+@media(max-width:1240px){.chips .chip:nth-child(1),.chips .chip:nth-child(2),.chips .chip:nth-child(3){display:none}.stage{grid-template-columns:minmax(210px,.7fr) minmax(350px,1.45fr) minmax(230px,.75fr)}.brand{min-width:190px}.nav-tab{padding:8px 5px}}
+@media(max-width:900px){.deck{padding:10px;gap:9px}.topbar{flex-wrap:wrap}.brand{min-width:0}.nav-tabs{order:3;min-width:100%;}.chips{margin-left:auto}.stage{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)}.stage>.panel:last-child{display:none}.dock{gap:10px;padding:8px 12px}.gauge{width:64px}.dock-hint{font-size:9px}}
+@media(max-width:620px){.stage{grid-template-columns:1fr}.stage>.panel:first-child{display:none}.corewrap{min-height:0}.stats{grid-template-columns:repeat(2,1fr)}.dock-right{display:none}.nav-tab{font-size:9px}.clockbox{min-width:auto}.clockbox .d{display:none}}
+</style>
+<style>
+.settings-dialog{width:min(440px,calc(100vw - 28px));border:1px solid rgba(48,203,255,.65);border-radius:14px;padding:20px;color:#d9f4ff;background:linear-gradient(180deg,#071c2b,#04101c);box-shadow:0 0 45px rgba(0,170,230,.35)}
+.settings-dialog::backdrop{background:rgba(0,5,10,.76);backdrop-filter:blur(5px)}.settings-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}.settings-head small{font:10px var(--font-m);letter-spacing:.18em;color:#43dbff}.settings-head h2{font-size:21px;margin-top:5px}.settings-head button{border:1px solid var(--line);background:transparent;color:var(--txt);font-size:22px;width:34px;height:34px;cursor:pointer}.settings-row{display:flex;justify-content:space-between;padding:13px 3px;border-top:1px solid var(--line);font-size:13px}.settings-row b{color:#62e9ff;font:12px var(--font-m)}.settings-actions{display:grid;gap:8px;margin-top:13px}.settings-actions button{border:1px solid var(--line);border-radius:5px;padding:10px;background:rgba(0,126,178,.15);color:var(--txt);font:12px var(--font-d);cursor:pointer}.settings-actions button:hover{background:rgba(0,170,225,.32)}.settings-dialog p{color:#86b6c8;font-size:11px;line-height:1.6;margin-top:14px}
+.tr-btn,.lang-btn{position:static;z-index:auto;white-space:nowrap;padding:8px 10px;box-shadow:none}
+</style>
+</head>
+<body>
+
+<div class="bg-glow"></div>
+<div class="bg-grid"></div>
+<div class="bg-scan"></div>
+<div class="bg-vignette"></div>
+<div class="grain"></div>
+
+<div id="bridgeWarn">⚠ 桥接未连接 — 语音识别 / 本机操作 / 对话 均不可用。请先<b>双击运行 start_jarvis.bat</b> 启动后端（不要直接双击本 HTML 文件）。</div>
+
+<div id="boot">
+  <div class="boot-inner">
+    <div class="bh">J.A.R.V.I.S.</div>
+    <div class="bl" style="animation-delay:.15s">[ 00.0 ] <span>载入核心固件</span> ........................ 完成</div>
+    <div class="bl" style="animation-delay:.55s">[ 00.4 ] <span>校验意识层签名</span> .................... 通过</div>
+    <div class="bl" style="animation-delay:.95s">[ 00.9 ] <span>挂载语音解码阵列</span> .................. 在线</div>
+    <div class="bl" style="animation-delay:1.35s">[ 01.3 ] <span>同步任务编排总线</span> .................. 就绪</div>
+    <div class="bl" style="animation-delay:1.7s">[ 01.7 ] <span>启动指挥控制台</span> .................... 完成</div>
+    <div class="boot-bar"><i></i></div>
+  </div>
+</div>
+
+<div class="deck" id="deck">
+
+  <!-- 顶栏 -->
+  <header class="topbar">
+    <div class="brand">
+      <svg width="30" height="30" viewBox="0 0 40 40" fill="none">
+        <path d="M20 3 L35 11.5 V28.5 L20 37 L5 28.5 V11.5 Z" stroke="#39e8ff" stroke-width="1.4" opacity=".85"/>
+        <path d="M20 9 L29.5 14.5 V25.5 L20 31 L10.5 25.5 V14.5 Z" stroke="#17ffc6" stroke-width="1.1" opacity=".7"/>
+        <circle cx="20" cy="20" r="4.2" fill="#17ffc6"/>
+      </svg>
+      <div class="bm">
+        <b>J.A.R.V.I.S.</b>
+        <span>AI VOICE CONTROL / COMMAND DECK</span>
+      </div>
+    </div>
+    <nav class="nav-tabs" aria-label="控制台导航">
+      <button class="nav-tab active" data-view="system">SYSTEM</button>
+      <button class="nav-tab" data-view="analysis">ANALYSIS</button>
+      <button class="nav-tab" data-view="control">CONTROL</button>
+      <button class="nav-tab" data-view="logs">LOGS</button>
+      <button class="nav-tab" data-view="settings">SETTINGS</button>
+    </nav>
+    <div class="chips">
+      <div class="chip"><i></i>链路 在线</div>
+      <div class="chip"><i></i>延迟 <b id="latency">12</b>ms</div>
+      <div class="chip" id="threatChip"><i></i>威胁等级 低</div>
+      <div class="chip warn" id="loadChip"><i></i>负载 正常</div>
+      <div class="chip" id="bridgeChip"><i></i>桥接 离线</div>
+    </div>
+    <div class="clockbox">
+      <div class="t" id="clock">00:00:00</div>
+      <div class="d" id="date">0000.00.00</div>
+    </div>
+  </header>
+
+  <!-- 主舞台 -->
+  <main class="stage">
+
+    <!-- 左：任务列表 -->
+    <section class="panel">
+      <div class="phead"><span class="sq"></span><h2>任务队列</h2><span class="tag" id="taskTag">03 ACTIVE</span></div>
+      <div class="pbody" id="tasks"></div>
+    </section>
+
+    <!-- 中：AI 核心 -->
+    <section class="corewrap">
+      <div class="core-stage" id="coreStage">
+        <canvas id="core"></canvas>
+        <div class="corner-read tl">核<br><b>J.A.R.V.I.S. / AI CORE</b></div>
+        <div class="corner-read tr">运行时长<br><b id="uptime">00:00:00</b></div>
+        <div class="corner-read bl">信号<br><b id="sigRead">STABLE</b></div>
+        <div class="corner-read br">扇区<br><b>S-07 / 主控</b></div>
+        <div class="core-center">
+          <div class="core-name">J.A.R.V.I.S.</div>
+          <div class="core-state" id="coreState">待命 · standby</div>
+          <div class="core-pct" id="corePct">000.0 %</div>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><div class="k">VOICE INPUT</div><div class="v"><span id="s1">CHECK</span><small></small></div><div class="meter"><i id="m1" style="width:0%"></i></div></div>
+        <div class="stat"><div class="k">AI CHANNEL</div><div class="v"><span id="s2">OFFLINE</span><small></small></div><div class="meter"><i id="m2" style="width:0%"></i></div></div>
+        <div class="stat"><div class="k">LOCAL BRIDGE</div><div class="v"><span id="s3">OFFLINE</span><small></small></div><div class="meter"><i id="m3" style="width:0%"></i></div></div>
+        <div class="stat"><div class="k">ACTIVE TASKS</div><div class="v"><span id="s4">00</span><small>RUNNING</small></div><div class="meter"><i id="m4" style="width:0%"></i></div></div>
+      </div>
+
+      <div class="directive">
+        <span class="lbl">当前指令</span>
+        <span class="txt" id="directive"></span><span class="cursor-blink"></span>
+      </div>
+    </section>
+
+    <!-- 右：系统日志 -->
+    <section class="panel">
+      <div class="phead"><span class="sq"></span><h2>系统日志</h2><span class="tag">LIVE STREAM</span></div>
+      <div id="log"></div>
+      <div class="logfoot">
+        <span>条目 <b id="logCount">0</b></span>
+        <span>缓冲 <b>正常</b></span>
+        <span>暂停滚动：悬停</span>
+      </div>
+    </section>
+  </main>
+
+  <!-- 底部 dock -->
+  <footer class="dock">
+    <div class="mic-wrap">
+      <button class="mic-btn" id="mic" title="语音输入（空格）">
+        <span class="ring"></span><span class="ring"></span><span class="ring"></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <rect x="9" y="2.5" width="6" height="11" rx="3"/>
+          <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/>
+          <path d="M12 18v3.5"/>
+          <path d="M8.5 21.5h7"/>
+        </svg>
+      </button>
+    </div>
+    <div class="dock-mid">
+      <div class="wave idle" id="wave"></div>
+      <div class="dock-hint" id="hint">按住 <b>空格</b> 或点击麦克风开始语音输入 · 状态：<b>待命</b></div>
+    </div>
+    <div class="dock-right">
+      <div class="gauge"><div class="gv" id="g1">CHECK</div><div class="gk">语音识别</div></div>
+      <div class="gauge"><div class="gv" id="g2">LOCAL</div><div class="gk">桌面代理</div></div>
+    </div>
+  </footer>
+<dialog id="settingsDialog" class="settings-dialog">
+  <div class="settings-head"><div><small>SYSTEM SETTINGS</small><h2>系统设置</h2></div><button type="button" id="settingsClose" aria-label="关闭">×</button></div>
+  <div class="settings-row"><span>本机桥接</span><b id="settingsBridge">检查中</b></div>
+  <div class="settings-row"><span>浏览器语音识别</span><b id="settingsSpeech">检查中</b></div>
+  <div class="settings-actions"><button type="button" id="settingsLanguage">切换中文 / English</button><button type="button" id="settingsTranslate">切换中英传译方向</button><button type="button" id="settingsWake">开启唤醒监听</button></div>
+  <p>语音功能需要使用 Edge 或 Chrome，并允许此本机页面访问麦克风。</p>
+</dialog>
+</div>
+<script>
+"use strict";
+const $  = (s,r=document)=>r.querySelector(s);
+const $$ = (s,r=document)=>Array.from(r.querySelectorAll(s));
+const pad = (n,l=2)=>String(n).padStart(l,'0');
+const rnd = (a,b)=>a+Math.random()*(b-a);
+const pick = a=>a[Math.floor(Math.random()*a.length)];
+
+/* ================= 语言（中 / 英）切换 ================= */
+let LANG = 'zh';
+try { LANG = localStorage.getItem('jarvis_lang') || 'zh'; } catch(e) {}
+const I18N = {
+  zh: { langName:'中文', log:'系统日志', tasks:'任务队列', brandSub:'指挥控制台 / COMMAND DECK',
+        gaugeConf:'识别置信度', gaugeCtx:'上下文窗口', bridgeOn:'桥接 在线', bridgeOff:'桥接 离线',
+        coreStandby:'待命 · standby', coreSay:'待命 · say JARVIS', coreListen:'我在听 · listening',
+        hintOff:'按 空格 或点击麦克风开启唤醒模式 · 说「你好，JARVIS」 · 状态：待命',
+        hintWake:'唤醒模式 · 说「你好，JARVIS」唤醒 · 再按 空格 关闭', hintListen:'已唤醒，请说出您的指令…',
+        greetAns:'JARVIS 在线，随时听候您的指令', openSay:'好的，正在为您打开', webSay:'好的，正在为您打开网页',
+        agentStart:'桌面智能体启动 · 正在拆解任务…', agentPlanFail:'任务拆解失败，请换个说法',
+        agentDone:'任务已完成', boot1:'JARVIS 指挥控制台已上线 · 固件 v1.0', boot2:'控制台界面就绪',
+        boot3:'语音解码阵列就绪 · 语境窗口 2048', boot4:'开始监听操作者输入…', boot5:'唤醒词已装载 · 说「你好，JARVIS」即可唤醒',
+        localAns:'收到，已记录指令：', recOn:'音频前端已开启 · 采样 48kHz / 单声道', recOff:'音频前端已关闭 · 返回待命',
+        wakeStart:'唤醒引擎已启动 · 唤醒词「你好，JARVIS」', wakeWait:'正在持续监听唤醒词…', wakeStop:'唤醒引擎已关闭 · 返回待命',
+        wakeHit:'唤醒词已识别 ·「', wakeMode:'进入指令模式 · 等待指令…', agentBusy:'已有智能体任务在执行中，请稍候',
+        switchTo:'已切换为中文模式', switchEn:'Language set to English' },
+  en: { langName:'EN', log:'System Log', tasks:'Task Queue', brandSub:'TACTICAL COMMAND DECK',
+        gaugeConf:'Confidence', gaugeCtx:'Context', bridgeOn:'Bridge Online', bridgeOff:'Bridge Offline',
+        coreStandby:'Standby', coreSay:'Standby · say JARVIS', coreListen:'Listening',
+        hintOff:'Press SPACE or tap mic to enable wake · say "Hello JARVIS" · status: Standby',
+        hintWake:'Wake mode · say "Hello, JARVIS" to wake · press SPACE to turn off', hintListen:'Awake · please give your command…',
+        greetAns:'JARVIS online. At your command.', openSay:'Opening ', webSay:'Opening the web for you',
+        agentStart:'Desktop agent launched · decomposing task…', agentPlanFail:'Task decomposition failed, try rephrasing',
+        agentDone:'Task complete', boot1:'JARVIS command deck online · firmware v1.0', boot2:'Console interface ready',
+        boot3:'Voice decode array ready · context window 2048', boot4:'Listening for operator input…', boot5:'Wake word loaded · say "Hello, JARVIS" to wake',
+        localAns:'Noted, command logged: ', recOn:'Audio frontend on · 48kHz / mono', recOff:'Audio frontend off · standby',
+        wakeStart:'Wake engine started · wake word "Hello, JARVIS"', wakeWait:'Continuously listening for wake word…', wakeStop:'Wake engine off · standby',
+        wakeHit:'Wake word detected · "', wakeMode:'Entering command mode · awaiting command…', agentBusy:'An agent task is already running, please wait',
+        switchTo:'已切换为中文模式', switchEn:'Language set to English' }
+};
+function T(k){ return (I18N[LANG] && I18N[LANG][k] != null) ? I18N[LANG][k] : (I18N.zh[k] || k); }
+function timeStr(){
+  const d = new Date();
+  if(LANG==='en'){ const hh = d.getHours()%12 || 12; return 'It is ' + hh + ':' + String(d.getMinutes()).padStart(2,'0') + (d.getHours()<12 ? ' AM' : ' PM'); }
+  return '现在是'+d.getHours()+'点'+d.getMinutes()+'分';
+}
+function applyLang(){
+  $$('[data-i18n]').forEach(function(el){ const k=el.getAttribute('data-i18n'); if(I18N[LANG] && I18N[LANG][k]!=null) el.textContent=I18N[LANG][k]; });
+  if(typeof bridgeOnline!=='undefined') setBridge(bridgeOnline);
+}
+function toggleLang(){
+  LANG = (LANG==='zh') ? 'en' : 'zh';
+  try{ localStorage.setItem('jarvis_lang', LANG); }catch(e){}
+  applyLang(); wakePrompt();
+  const ln=document.getElementById('langBtn'); if(ln) ln.textContent = (LANG==='zh'?'中 / EN':'EN / 中');
+  addLog('INFO', LANG==='en' ? 'Language set to English' : '已切换为中文模式');
+  speak(LANG==='en' ? T('switchEn') : T('switchTo'));
+}
+(function(){
+  var b=document.createElement('button'); b.id='langBtn'; b.className='lang-btn';
+  b.textContent = (LANG==='zh'?'中 / EN':'EN / 中');
+  b.title='切换语言（中文 / English）';
+  b.addEventListener('click', toggleLang);
+  (document.querySelector('.topbar') || document.body).appendChild(b);
+})();
+
+/* ================= 同声传译（实时语音翻译，中<->英） ================= */
+var trDir=0, trRecog=null, trResumeT=null, trSafety=null, trAudio=null, _lastTranslation='';
+function trLabel(){ return trDir===0?'传译:关':(trDir===1?'中→英':'英→中'); }
+function trUpdateBtn(){ var b=document.getElementById('trBtn'); if(b){ b.textContent=trLabel(); if(trDir){ b.classList.add('live'); } else { b.classList.remove('live'); } } }
+function trStartRecog(){
+  if(!SR || !trDir || ttsSpeaking) return;
+  if(trRecog) return;
+  try{
+    trRecog=new SR();
+    trRecog.lang = (trDir===1?'zh-CN':'en-US');
+    trRecog.continuous=true; trRecog.interimResults=true; trRecog.maxAlternatives=1;
+    trRecog.onresult=trOnResult;
+    trRecog.onerror=function(ev){ var er=ev&&ev.error; if(er&&er!=='no-speech'&&er!=='aborted'){ addLog('WARN','传译识别错误：'+er); } };
+    trRecog.onend=function(){ trRecog=null; if(trDir){ clearTimeout(trResumeT); trResumeT=setTimeout(function(){ if(trDir) trStartRecog(); },150); } };
+    trRecog.start();
+  }catch(e){ trRecog=null; }
+}
+function trStopRecog(){ if(trRecog){ try{ trRecog.onend=null; trRecog.stop(); }catch(e){} trRecog=null; } }
+function trResumeSoon(){
+  if(!trDir) return;
+  // 音频队列入最后一档：等播完再续听
+  var _safety=setTimeout(function(){
+    try{ hintEl.innerHTML='对着麦克风说话，实时翻译中…'; }catch(_){}
+    if(trDir) trStartRecog();
+  }, 1200);
+  // 替换 trResumeT 引用（trAudioNext 里也用同一个安全阀）
+  clearTimeout(trResumeT);
+  trResumeT=_safety;
+}
+function trOnResult(e){
+  if(!trDir) return;
+  // --- 实时显示 interim（不等停顿） ---
+  var interim_all='';
+  for(var i=e.resultIndex;i<e.results.length;i++){
+    var r=e.results[i];
+    if(!r.isFinal) interim_all+=(r[0]&&r[0].transcript)||'';
+  }
+  interim_all=interim_all.trim();
+  if(interim_all){ try{ hintEl.textContent=interim_all; }catch(_){} }
+  // --- 收集 final 片段（遇停顿视为一句话） ---
+  var fin_all='';
+  for(var i=e.resultIndex;i<e.results.length;i++){
+    var r=e.results[i];
+    if(r.isFinal) fin_all+=(r[0]&&r[0].transcript)||'';
+  }
+  fin_all=fin_all.trim();
+  if(!fin_all) return;
+  // 有新完整句：显示原文 + 立即发送翻译（不等上一句音频播完）
+  addLog('YOU','→ '+fin_all);
+  trSend(fin_all);
+}
+function trSend(src){
+  if(!trDir || !src) return;
+  src=String(src).trim(); if(!src) return;
+  var from=trDir===1?'zh':'en', to=trDir===1?'en':'zh';
+  try{ hintEl.innerHTML='<span style="color:#ffcf7a;font-size:.85em">⚡ 翻译中…</span>'; }catch(_){}
+  if(ws && ws.readyState===WebSocket.OPEN){
+    try{
+      ws.send(JSON.stringify({type:'translate', text:src, from:from, to:to}));
+      clearTimeout(trSafety); trSafety=setTimeout(function(){ if(trDir) trResumeSoon(); },20000);
+    }catch(e){ trResumeSoon(); }
+  }else{
+    addLog('WARN','传译：桥接未连接，正在重连…');
+    trResumeSoon();
+  }
+}
+function trShow(t){
+  _lastTranslation=String(t||'');
+  addLog('AI','译：'+t);
+  try{
+    coreState.textContent='传译中 · '+t.substring(0,18)+(t.length>18?'…':'');
+  }catch(_){}
+  clearTimeout(trSafety);
+}
+function trDone(){
+  clearTimeout(trSafety);
+  // 停止当前队列播放，但不打断下一句排队
+  try{ hintEl.innerHTML='传译中…（待命中）'; }catch(_){}
+  // 不在这里立即续听；等最后一段音频播完 trAudioNext 里再做
+}
+var trAudioQ=[], trAudioCur=null;
+// 顺序播放队列：每段音频等上一段播完再播，不重叠
+function trAudioNext(){
+  if(trAudioCur || trAudioQ.length===0){ return; }
+  var item=trAudioQ.shift(), url=item.url;
+  trAudioCur=item.audio;
+  trAudioCur.onended=function(){
+    URL.revokeObjectURL(url); trAudioCur=null;
+    setTimeout(trAudioNext, 280); // 句子之间 280ms 间隙
+  };
+  trAudioCur.onerror=function(){ trAudioCur=null; setTimeout(trAudioNext, 100); };
+  ttsSpeaking=true;
+  trAudioCur.play().catch(function(){ ttsSpeaking=false; trAudioCur=null; setTimeout(trAudioNext, 100); });
+}
+function trPlay(b64){
+  if(!trDir) return;
+  // buffer whole translate sentence, flush in trDone as one MP3 (fixes EN no-sound)
+  try{
+    var bin=atob(b64), len=bin.length, arr=new Uint8Array(len), i;
+    for(i=0;i<len;i++) arr[i]=bin.charCodeAt(i);
+    _trBuf.push(arr);
+  }catch(e){}
+}
+function flushTrAudio(){
+  if(!_trBuf.length){if(_lastTranslation)browserSpeak(_lastTranslation,trDir===1?'en-US':'zh-CN');return;}
+  try{
+    var blob=new Blob(_trBuf,{type:'audio/mpeg'}), url=URL.createObjectURL(blob);
+    var a=new Audio(url);
+    _trBuf=[];
+    ttsSpeaking=true;
+    a.onended=function(){ URL.revokeObjectURL(url); ttsSpeaking=false; };
+    a.onerror=function(){ URL.revokeObjectURL(url); ttsSpeaking=false; browserSpeak(_lastTranslation,trDir===1?'en-US':'zh-CN'); };
+    a.play().catch(function(){ URL.revokeObjectURL(url); ttsSpeaking=false; browserSpeak(_lastTranslation,trDir===1?'en-US':'zh-CN'); });
+  }catch(e){}
+}
+
+function trToggle(){
+  if(!SR){ addLog('WARN','此浏览器不支持实时语音识别，请使用最新版 Edge 或 Chrome'); return; }
+  trDir = trDir===0?1:(trDir===1?2:0);
+  if(trDir!==0){ trAudioQ=[]; if(trAudioCur){ try{ trAudioCur.pause(); }catch(_){} trAudioCur=null; } }
+  trUpdateBtn();
+  if(trDir===0){
+    trStopRecog(); clearTimeout(trResumeT); clearTimeout(trSafety);
+    if(trAudio){ try{ trAudio.pause(); }catch(_){} }
+    addLog('INFO','同声传译已关闭 · 返回待命');
+    try{ coreState.textContent=T('coreStandby'); }catch(_){}
+  }else{
+    try{ if(wakeMode) setWake(false); }catch(_){}
+    try{ stopWake(); }catch(_){}
+    var s=trDir===1?'中文':'英文', d=trDir===1?'英文':'中文';
+    blip(880,.1,'sine',.03); blip(1320,.13,'triangle',.025);
+    addLog('EXEC','同声传译已开启 · '+s+' → '+d);
+    try{ coreState.textContent='传译中 · interpreting'; hintEl.innerHTML='对着麦克风说'+s+'，实时翻译为'+d; }catch(_){}
+    trStartRecog();
+  }
+}
+(function(){
+  var b=document.createElement('button'); b.id='trBtn'; b.className='tr-btn';
+  b.textContent=trLabel(); b.title='同声传译：中<->英 实时语音翻译（点击切换 关 / 中→英 / 英→中）';
+  b.addEventListener('click', trToggle);
+  (document.querySelector('.topbar') || document.body).appendChild(b);
+})();
+
+/* ================= 音效（可选，WebAudio 合成，无外部资源） ================= */
+let actx=null;
+function audio(){ if(actx) return actx; try{ actx=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} return actx; }
+function blip(freq=520,dur=.07,type='sine',vol=.028){
+  const c=audio(); if(!c) return;
+  try{
+    const o=c.createOscillator(), g=c.createGain();
+    o.type=type; o.frequency.setValueAtTime(freq,c.currentTime);
+    g.gain.setValueAtTime(vol,c.currentTime);
+    g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+dur);
+    o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime+dur+.02);
+  }catch(e){}
+}
+
+/* ================= 时钟 / 运行时长 ================= */
+const startedAt=Date.now();
+function tickClock(){
+  const d=new Date();
+  $('#clock').textContent=`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  $('#date').textContent=`${d.getFullYear()}.${pad(d.getMonth()+1)}.${pad(d.getDate())}`;
+  const up=Math.floor((Date.now()-startedAt)/1000);
+  $('#uptime').textContent=`${pad(Math.floor(up/3600))}:${pad(Math.floor(up/60)%60)}:${pad(up%60)}`;
+}
+setInterval(tickClock,1000); tickClock();
+
+/* ================= 日志 ================= */
+const logEl=$('#log');
+let logCount=0, logPaused=false;
+logEl.addEventListener('mouseenter',()=>logPaused=true);
+logEl.addEventListener('mouseleave',()=>{logPaused=false; logEl.scrollTop=logEl.scrollHeight;});
+function nowStamp(){
+  const d=new Date();
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+function addLog(level,msg){
+  const ln=document.createElement('div');
+  ln.className='ln '+String(level||'INFO');
+  const ts=document.createElement('span');ts.className='ts';ts.textContent=nowStamp();
+  const lv=document.createElement('span');lv.className='lv';lv.textContent=String(level||'INFO');
+  const body=document.createElement('span');body.className='msg';body.textContent=String(msg==null?'':msg);
+  ln.append(ts,lv,body);
+  logEl.appendChild(ln);
+  while(logEl.children.length>70) logEl.removeChild(logEl.firstChild);
+  logCount++; $('#logCount').textContent=logCount;
+  if(!logPaused) logEl.scrollTop=logEl.scrollHeight;
+}
+
+
+/* Actual task queue and connection indicators. */
+const taskEl=$('#tasks');
+$('#taskTag').textContent='00 ACTIVE';
+function refreshStatusCards(){
+  var voice=!!(window.SpeechRecognition||window.webkitSpeechRecognition);
+  var chat=typeof ws!=='undefined'&&ws&&ws.readyState===WebSocket.OPEN;
+  var bridge=typeof bridgeOnline!=='undefined'&&bridgeOnline;
+  var active=taskEl?taskEl.querySelectorAll('.task.run').length:0;
+  var tag=document.getElementById('taskTag');if(tag)tag.textContent=String(active).padStart(2,'0')+' ACTIVE';
+  var vals=[['s1',voice?'READY':'N/A','m1',voice?100:0],['s2',chat?'ONLINE':'OFFLINE','m2',chat?100:0],['s3',bridge?'ONLINE':'OFFLINE','m3',bridge?100:0],['s4',String(active).padStart(2,'0'),'m4',Math.min(100,active*22)]];
+  vals.forEach(function(x){var v=document.getElementById(x[0]),m=document.getElementById(x[2]);if(v)v.textContent=x[1];if(m)m.style.width=x[3]+'%';});
+  var g1=document.getElementById('g1'),g2=document.getElementById('g2');if(g1)g1.textContent=voice?'READY':'N/A';if(g2)g2.textContent=bridge?'ONLINE':'OFFLINE';
+}
+setInterval(refreshStatusCards,1200);
+/* Current directive reflects real user activity. */
+const dEl=$('#directive');
+dEl.textContent='等待语音或任务指令…';
+
+/* ================= 波形 ================= */
+const waveEl=$('#wave');
+const BARS=64;
+for(let i=0;i<BARS;i++){ waveEl.appendChild(document.createElement('i')); }
+const waveBars=$$('#wave i');
+let micLevel=0, micTarget=0;
+function renderWave(){
+  waveBars.forEach((b,i)=>{
+    const base = waveEl.classList.contains('idle') ? 8+Math.abs(Math.sin(i*.4+performance.now()/520))*34 : 0;
+    const lv = micLevel*(55+Math.abs(Math.sin(i*.75+performance.now()/90))*45);
+    const h = Math.max(4,Math.min(100, base+lv));
+    b.style.height=h.toFixed(0)+'%';
+  });
+}
+
+/* ================= AI 核心（Canvas） ================= */
+const cv=$('#core'), ctx=cv.getContext('2d');
+let W=0,H=0,DPR=1,particles=[];
+function resize(){
+  const r=cv.getBoundingClientRect();
+  DPR=Math.min(2,window.devicePixelRatio||1);
+  W=r.width; H=r.height;
+  cv.width=Math.max(1,W*DPR); cv.height=Math.max(1,H*DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  makeParticles();
+}
+function makeParticles(){
+  const R=Math.min(W,H)*.36;
+  particles=[];
+  for(let i=0;i<46;i++){
+    particles.push({
+      a:Math.random()*Math.PI*2,
+      r:R*rnd(.45,1.32),
+      sp:rnd(.06,.34)*(Math.random()<.5?-1:1),
+      s:rnd(.7,2.1),
+      al:rnd(.25,.85),
+      trail:rnd(3,9)
+    });
+  }
+}
+window.addEventListener('resize',resize);
+
+function ring(cx,cy,r,deg,seg,dash,color,width){
+  ctx.save(); ctx.translate(cx,cy); ctx.rotate(deg);
+  ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2);
+  ctx.setLineDash(dash); ctx.strokeStyle=color; ctx.lineWidth=width||1; ctx.stroke();
+  ctx.restore();
+}
+function arcSeg(cx,cy,r,a0,a1,color,width,glow){
+  ctx.save();
+  if(glow){ctx.shadowColor=color;ctx.shadowBlur=glow;}
+  ctx.beginPath(); ctx.arc(cx,cy,r,a0,a1);
+  ctx.strokeStyle=color; ctx.lineWidth=width||2; ctx.lineCap='round'; ctx.stroke();
+  ctx.restore();
+}
+function poly(cx,cy,r,n,deg,color,width,dash){
+  ctx.save(); ctx.translate(cx,cy); ctx.rotate(deg); ctx.beginPath();
+  for(let i=0;i<n;i++){
+    const a=i*Math.PI*2/n - Math.PI/2;
+    const x=Math.cos(a)*r, y=Math.sin(a)*r;
+    i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+  }
+  ctx.closePath(); ctx.setLineDash(dash||[]); ctx.strokeStyle=color; ctx.lineWidth=width||1; ctx.stroke();
+  ctx.restore();
+}
+
+let last=performance.now(), pulseRings=[];
+function frame(now){
+  const dt=Math.min(48,now-last)/1000; last=now;
+  const t=now/1000;
+  const cx=W/2, cy=H/2;
+  const R=Math.min(W,H)*.36;
+  const lv=micLevel;
+
+  ctx.clearRect(0,0,W,H);
+
+  /* 底部环境光 */
+  const g=ctx.createRadialGradient(cx,cy,R*.1,cx,cy,R*1.7);
+  g.addColorStop(0,'rgba(23,255,198,'+(0.16+lv*0.16)+')');
+  g.addColorStop(.35,'rgba(57,232,255,0.07)');
+  g.addColorStop(1,'rgba(3,6,10,0)');
+  ctx.fillStyle=g; ctx.beginPath(); ctx.arc(cx,cy,R*1.7,0,Math.PI*2); ctx.fill();
+
+  /* 呼吸脉冲环 */
+  if(lv>0.25 && Math.random()<lv*0.28) pulseRings.push({r:R*.5,a:1});
+  pulseRings=pulseRings.filter(p=>p.a>0.01);
+  pulseRings.forEach(p=>{
+    p.r+=dt*R*.55; p.a-=dt*.62;
+    arcSeg(cx,cy,p.r,0,Math.PI*2,'rgba(23,255,198,'+p.a.toFixed(3)+')',1.2,10);
+  });
+
+  /* 外环虚线 */
+  ring(cx,cy,R*.99, t*.14, 0, [2,7], 'rgba(57,232,255,.30)', 1);
+  /* 刻度环 */
+  const ticks=96;
+  for(let i=0;i<ticks;i++){
+    const a=i/ticks*Math.PI*2 + t*.05;
+    const hot=(Math.sin(a*3+t*1.2)+1)/2;
+    const len = R*(0.045 + hot*0.055 + lv*0.03);
+    const x0=cx+Math.cos(a)*R*.9, y0=cy+Math.sin(a)*R*.9;
+    const x1=cx+Math.cos(a)*(R*.9+len), y1=cy+Math.sin(a)*(R*.9+len);
+    ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1);
+    ctx.strokeStyle='rgba(57,232,255,'+(0.10+hot*0.42).toFixed(3)+')';
+    ctx.lineWidth = i%8===0?1.4:0.8; ctx.stroke();
+  }
+
+  /* 三段弧 */
+  const a1=t*.55, a2=-t*.85, a3=t*1.3;
+  arcSeg(cx,cy,R*.82,a1,a1+1.15,'rgba(23,255,198,.85)',2.2,14);
+  arcSeg(cx,cy,R*.82,a2,a2+.78,'rgba(57,232,255,.55)',1.6,10);
+  arcSeg(cx,cy,R*.82,a3+.6,a3+1.75,'rgba(23,255,198,.42)',1.4,8);
+
+  /* 扫描雷达 */
+  const sa=t*1.15;
+  const sg=ctx.createLinearGradient(cx,cy,cx+Math.cos(sa)*R*.78,cy+Math.sin(sa)*R*.78);
+  sg.addColorStop(0,'rgba(23,255,198,.28)'); sg.addColorStop(1,'rgba(23,255,198,0)');
+  ctx.save(); ctx.translate(cx,cy);
+  ctx.beginPath(); ctx.moveTo(0,0);
+  ctx.arc(0,0,R*.78,sa-.34,sa); ctx.closePath();
+  ctx.fillStyle=sg; ctx.fill(); ctx.restore();
+
+  /* 中环 */
+  ring(cx,cy,R*.66, -t*.3, 0, [1,4], 'rgba(57,232,255,.28)', 1);
+  arcSeg(cx,cy,R*.6, t*.9, t*.9+2.6,'rgba(57,232,255,.6)',1.8,12);
+
+  /* 旋转六边形（双层反向） */
+  const hexR=R*.36*(1+lv*.12);
+  poly(cx,cy,hexR,6,t*.5,'rgba(23,255,198,.72)',1.6);
+  poly(cx,cy,hexR*.72,6,-t*.8,'rgba(57,232,255,.55)',1.2,[4,5]);
+  poly(cx,cy,hexR*.46,3,t*1.4,'rgba(23,255,198,.8)',1.4);
+
+  /* 核心环（中空，便于中央读数） */
+  const pulse = 1 + Math.sin(t*2.2)*.045 + lv*.16;
+  const coreR = R*.23*pulse;
+  const cg=ctx.createRadialGradient(cx,cy,coreR*.6,cx,cy,coreR*2.5);
+  cg.addColorStop(0,'rgba(23,255,198,'+(0.40+lv*0.22)+')');
+  cg.addColorStop(.32,'rgba(57,232,255,.20)');
+  cg.addColorStop(1,'rgba(3,6,10,0)');
+  ctx.beginPath(); ctx.arc(cx,cy,coreR*2.5,0,Math.PI*2);
+  ctx.fillStyle=cg; ctx.fill();
+  ctx.save(); ctx.shadowColor='rgba(23,255,198,.95)'; ctx.shadowBlur=24+lv*50;
+  ctx.beginPath(); ctx.arc(cx,cy,coreR,0,Math.PI*2);
+  ctx.strokeStyle='rgba(196,255,246,.85)'; ctx.lineWidth=1.5; ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx,cy,coreR*1.16,0,Math.PI*2);
+  ctx.strokeStyle='rgba(57,232,255,.42)'; ctx.lineWidth=1; ctx.stroke();
+  ctx.restore();
+  /* 轨道亮点 */
+  for(let i=0;i<3;i++){
+    const aa=t*(0.9+i*0.35)+i*2.09;
+    ctx.beginPath();
+    ctx.arc(cx+Math.cos(aa)*coreR*1.16, cy+Math.sin(aa)*coreR*1.16, 2.1, 0, Math.PI*2);
+    ctx.fillStyle='rgba(215,255,250,.95)'; ctx.fill();
+  }
+
+  /* 粒子轨道 */
+  particles.forEach(p=>{
+    p.a += p.sp*dt*(1+lv*1.4);
+    const x=cx+Math.cos(p.a)*p.r, y=cy+Math.sin(p.a)*p.r*(1-Math.abs(Math.sin(p.a))*.0);
+    ctx.save(); ctx.shadowColor='rgba(57,232,255,.9)'; ctx.shadowBlur=10;
+    ctx.beginPath(); ctx.arc(x,y,p.s,0,Math.PI*2);
+    ctx.fillStyle='rgba(150,246,255,'+(p.al*(0.55+lv*0.45)).toFixed(3)+')'; ctx.fill();
+    ctx.restore();
+    ctx.beginPath(); ctx.moveTo(x,y);
+    const ta=p.a-p.sp*dt*p.trail*10;
+    ctx.lineTo(cx+Math.cos(ta)*p.r, cy+Math.sin(ta)*p.r);
+    ctx.strokeStyle='rgba(57,232,255,.12)'; ctx.lineWidth=p.s*.7; ctx.stroke();
+  });
+
+  /* 核心下方频谱 */
+  const n=52, bw=Math.min(9,(R*1.5)/n), baseY=cy+R*.62;
+  for(let i=0;i<n;i++){
+    const m=Math.abs(Math.sin(i*.31+t*1.6))*(.4+lv);
+    const h=(6+m*R*.22*(0.5+lv*0.9));
+    const x=cx-(n*bw)/2+i*bw;
+    const lg=ctx.createLinearGradient(0,baseY,0,baseY-h);
+    lg.addColorStop(0,'rgba(23,255,198,.85)'); lg.addColorStop(1,'rgba(57,232,255,.10)');
+    ctx.fillStyle=lg; ctx.fillRect(x,baseY-h,bw*.62,h);
+  }
+  ctx.beginPath(); ctx.moveTo(cx-n*bw/2,baseY); ctx.lineTo(cx+n*bw/2,baseY);
+  ctx.strokeStyle='rgba(57,232,255,.28)'; ctx.lineWidth=1; ctx.stroke();
+
+  /* 数值 */
+  $('#corePct').textContent = ((0.62+lv*0.36+Math.sin(t*1.4)*0.01)*100).toFixed(1).padStart(5,'0')+' %';
+  $('#sigRead').textContent = lv>0.5?'ACTIVE ///':(lv>0.18?'FLUX':'STABLE');
+  ctx.restore && ctx.restore();
+}
+
+/* 主循环 */
+let raf=null;
+function loop(now){
+  micLevel += (micTarget-micLevel)*0.09;
+  if(!$('#mic').classList.contains('live')) micTarget = 0.10 + Math.abs(Math.sin(now/900))*0.10;
+  frame(now);
+  renderWave();
+  raf=requestAnimationFrame(loop);
+}
+
+/* ================= 语音输入 ================= */
+const micBtn=$('#mic'), hintEl=$('#hint'), coreState=$('#coreState');
+let listening=false, listenTimer=null, recog=null;
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+/* 识别增强：多候选择优 + 同音纠错 + 置信度门限 */
+const CMD_KW=['打开','启动','运行','开','搜索','查询','查一下','查找','你好','jarvis','open','launch','search','hello','hey','run','start','find','browse','关闭','停止','休眠','天气','时间'];
+function normHasKw(s){ s=(s||'').toLowerCase(); return CMD_KW.some(function(k){ return s.indexOf(k.toLowerCase())>=0; }); }
+/* 轻量编辑距离（与已知指令词求相似度） */
+function lev(a,b){ a=a||''; b=b||''; var m=a.length,n=b.length; if(!m) return n; if(!n) return m;
+  var d=[]; for(var i=0;i<=m;i++){ d[i]=[i]; } for(var j=0;j<=n;j++){ d[0][j]=j; }
+  for(var i=1;i<=m;i++){ for(var j=1;j<=n;j++){ d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1)); } }
+  return d[m][n];
+}
+const VOCAB=['打开浏览器','打开记事本','打开计算器','打开画图','打开微信','打开命令提示符','打开文件管理器','打开百度网盘','打开设置','搜索','查天气','现在几点','你好 jarvis','关闭','停止','休眠'];
+function vocabScore(s){ s=(s||'').toLowerCase(); var best=0;
+  VOCAB.forEach(function(v){ v=v.toLowerCase(); var L=Math.max(v.length,1); var sim=1-Math.min(lev(s,v),L)/L; if(sim>best) best=sim; });
+  return best;
+}
+/* 多候选打分择优：关键词命中 + 词汇相似度 + 置信度 */
+function pickAlt(res){
+  if(!res||!res.length) return {text:'',conf:0};
+  var bi=0, bs=-1;
+  for(var k=0;k<res.length;k++){
+    var t=res[k].transcript||''; if(!t) continue; var c=res[k].confidence||0;
+    var score=(normHasKw(t)?0.5:0)+vocabScore(t)*0.35+(c||0)*0.15;
+    if(score>bs){ bs=score; bi=k; }
+  }
+  var best=res[bi].transcript||'';
+  // 修复：若最优候选过短(<=5字)且有更长候选 → 改用最长候选（解决截断噪声问题）
+  // 词尾截断保护：当最短候选项<=5字符时，找最长含相同后缀的候选项
+  // 例如"打开浏"（5字）→ 应被"打开浏览器"（6字）替换
+  // 但"xyz"（5字）→ 不应被无关的"abcdefgh"（8字）替换
+  if(best.length<=5 && best.length>0){
+    var suffix=best, improved=false;
+    for(var k=0;k<res.length;k++){
+      var t=res[k].transcript||'';
+      // 候选必须严格更长，且以 best 的最后一个字开头（防止无关长词）
+      if(t.length>best.length && t.startsWith(best.slice(0, Math.min(2,best.length)))){
+        if(!improved || t.length>suffix.length){ suffix=t; improved=true; }
+      }
+    }
+    if(improved) best=suffix;
+  }
+  return {text:best, conf:(res[bi].confidence||0)};
+}
+const ASR_FIX=[
+  ['计算机器','计算器'],['计算其','计算器'],['计算起','计算器'],['计算机','计算器'],
+  ['记事薄','记事本'],['记事本子','记事本'],['记得本','记事本'],['便签','记事本'],['笔记本','记事本'],
+  ['浏缆器','浏览器'],['浏览起','浏览器'],['流览器','浏览器'],['溜览器','浏览器'],
+  ['化图','画图'],['华图','画图'],
+  ['微心','微信'],['威信','微信'],
+  ['谷哥','谷歌'],['骨歌','谷歌'],
+  ['百度王盘','百度网盘'],['百度网盘盘','百度网盘'],['网盘盘','网盘'],
+  ['命令提示福','命令提示符'],['命令提示府','命令提示符'],
+  ['文件管理起','文件管理器'],['文件夹管理器','文件管理器'],
+  ['收索','搜索'],['艘索','搜索'],
+  ['打过','打开']
+];
+function correctCmd(s){ s=(s||'').trim(); if(!s) return s;
+  ASR_FIX.forEach(function(p){ if(s.indexOf(p[0])>=0) s=s.replace(p[0],p[1]); });
+  return s;
+}
+let lastSpoken='';
+/* 回声过滤：识别文本与最近播报高度相似则判定为自身回声 */
+function isEcho(t){ if(!lastSpoken) return false; var a=String(t||'').replace(/\s/g,''), b=lastSpoken.replace(/\s/g,''); if(!a||!b) return false;
+  if(a.length>=4 && (b.indexOf(a)>=0 || a.indexOf(b)>=0)) return true;
+  var L=Math.max(a.length,b.length); return (1-Math.min(lev(a,b),L)/L)>0.72; }
+function setRecogPreview(t){ try{ if(t){ hintEl.textContent="🎙 识别中："+String(t); } }catch(e){} }
+
+/* ================= 唤醒词「你好，JARVIS」+ 自然语言指令 ================= */
+const WAKE_RE=/(?:你好|您好|嘿|嗨|hi|hello|halo|hey)?[\s，,。.！!、]*?(jarvis|javis|jarvis|贾维斯|贾伟斯|贾维丝|杰维斯|贾瑞斯|加维斯|贾韦斯)/i;
+let wakeMode=false, wakeRecog=null, waitingCmd=false, wakeTimer=null, wakeBusy=false;
+function wakePrompt(){
+  if(!wakeMode){ coreState.textContent=T('coreStandby'); hintEl.innerHTML=T('hintOff'); return; }
+  coreState.textContent = waitingCmd ? T('coreListen') : T('coreSay');
+  hintEl.innerHTML = waitingCmd ? T('hintListen') : T('hintWake');
+}
+function setWake(on){
+  if(on && typeof trDir!=='undefined' && trDir){ trDir=0; trStopRecog(); var _tb=document.getElementById('trBtn'); if(_tb){ _tb.textContent=trLabel(); _tb.classList.remove('live'); } addLog('INFO','同声传译已关闭'); }
+  wakeMode=on; waitingCmd=false; wakeBusy=false;
+  micBtn.classList.toggle('live',on);
+  waveEl.classList.toggle('idle',!on);
+  if(on){
+    audio(); blip(660,.09,'sine',.03); blip(990,.12,'triangle',.02);
+    addLog('EXEC',T('wakeStart'));
+    addLog('INFO',T('wakeWait'));
+    startWake();
+  } else {
+    blip(420,.09,'sine',.028);
+    addLog('INFO',T('wakeStop'));
+    stopWake();
+  }
+  wakePrompt();
+}
+function startWake(){
+  if(!SR){ addLog('WARN','此浏览器不支持语音唤醒，请使用最新版 Edge 或 Chrome'); setWake(false); return; }
+  if(wakeRecog) return;
+  try{
+    wakeRecog=new SR();
+    wakeRecog.lang = (LANG==='en'?'en-US':'zh-CN'); wakeRecog.continuous=true; wakeRecog.interimResults=true; wakeRecog.maxAlternatives=5;
+    wakeRecog.onresult=onWake;
+    wakeRecog.onerror=function(ev){
+      var er=ev&&ev.error;
+      if(er&&er!=='no-speech'&&er!=='aborted'){
+        addLog('WARN','语音识别错误：'+er);
+        if(er==='not-allowed'||er==='service-not-allowed'){
+          addLog('WARN','麦克风被拒绝或不安全来源 → 必须通过 http://127.0.0.1:8765 打开（不要用 file:// 双击）');
+          try{ setWake(false); }catch(_){}
+        } else if(er==='audio-capture'){
+          addLog('WARN','未检测到麦克风设备，请检查麦克风是否连接并被系统启用');
+          try{ setWake(false); }catch(_){}
+        } else if(er==='network'){
+          addLog('WARN','语音识别需要联网（Chrome 在线识别），请检查网络');
+        }
+      }
+    };
+    wakeRecog.onend=function(){ if(wakeMode){ clearTimeout(wakeTimer); wakeTimer=setTimeout(function(){ try{ wakeRecog && wakeRecog.start(); }catch(e){} },120); } };
+    wakeRecog.start();
+  }catch(e){ wakeRecog=null; }
+}
+function stopWake(){ try{ wakeRecog && wakeRecog.stop(); }catch(e){} wakeRecog=null; clearTimeout(wakeTimer); }
+function onWake(e){
+  if(wakeBusy) return;
+  if(ttsSpeaking || Date.now()-ttsEndedAt<650) return;
+  let fin='', txt='', finConf=0;
+  for(let i=e.resultIndex;i<e.results.length;i++){ const r=e.results[i]; const a=pickAlt(r); txt+=a.text; if(r.isFinal){ fin+=a.text; if(a.conf>finConf) finConf=a.conf; } }
+  txt=txt.trim(); if(!txt) return;
+  if(!fin){ setRecogPreview(correctCmd(txt)); return; }
+  setRecogPreview('');
+  if(!waitingCmd){
+    const m=txt.match(WAKE_RE);
+    if(m){
+      let after=txt.slice(m.index+m[0].length).replace(/^[\s，,。.！!、]+/,'').trim();
+      blip(880,.1,'sine',.03); blip(1320,.13,'triangle',.025);
+      addLog('OK',T('wakeHit')+m[0]+'」');
+      if(after && /[A-Za-z0-9\u4e00-\u9fff]/.test(after)) execWake(correctCmd(after));
+      else { waitingCmd=true; wakePrompt(); addLog('EXEC',T('wakeMode')); }
+    }
+  } else if(fin){ const fc=correctCmd(fin); if(isEcho(fc)){ addLog('WARN','已忽略疑似回声：'+fc); return; } if(finConf && finConf<0.30){ addLog('WARN','识别置信度偏低('+Math.round(finConf*100)+'%)：'+fc); return; } execWake(fc); }
+}
+function execWake(cmd){
+  cmd=cmd.trim(); if(!cmd) return;
+  waitingCmd=false; wakeBusy=true; stopWake();
+  addLog('DATA','唤醒指令：'+cmd);
+  try{ handleCommand(cmd); }catch(e){}
+  clearTimeout(wakeTimer);
+  wakeTimer=setTimeout(function(){ wakeBusy=false; if(wakeMode){ startWake(); wakePrompt(); } }, 9000);
+}
+function wakeRearm(){
+  if(!wakeMode || !wakeBusy) return;
+  clearTimeout(wakeTimer);
+  wakeTimer=setTimeout(function(){ wakeBusy=false; if(wakeMode){ startWake(); wakePrompt(); } }, 700);
+}
+function setListening(on){
+  listening=on;
+  micBtn.classList.toggle('live',on);
+  waveEl.classList.toggle('idle',!on);
+  coreState.textContent = on ? '聆听中 · listening' : '待命 · standby';
+  hintEl.innerHTML = on
+    ? '正在接收音频流 · 状态：<b>聆听中</b> · 再次点击结束'
+    : '按 <b>空格</b> 或点击麦克风开启唤醒模式 · 说「<b>你好，JARVIS</b>」 · 状态：<b>待命</b>';
+  if(on){
+    audio(); blip(660,.09,'sine',.03); blip(990,.12,'triangle',.02);
+    addLog('EXEC',T('recOn'));
+    addLog('INFO','等待语音指令输入…');
+    startRecognition();
+  } else {
+    blip(420,.09,'sine',.028);
+    addLog('INFO',T('recOff'));
+    stopRecognition();
+  }
+}
+function startRecognition(){
+  if(!SR){
+    addLog('WARN','当前浏览器不支持语音识别，请使用最新版 Edge 或 Chrome');
+    hintEl.textContent='当前浏览器不支持语音识别，请改用 Edge 或 Chrome';
+    setListening(false);
+    return;
+  }
+  try{
+    recog=new SR();
+    recog.lang=(LANG==='en'?'en-US':'zh-CN');recog.interimResults=true;recog.continuous=false;recog.maxAlternatives=5;
+    recog.onresult=function(e){
+      if(Date.now()-ttsEndedAt<1200)return;
+      var txt='',lastA=null;
+      for(var i=e.resultIndex;i<e.results.length;i++){var a=pickAlt(e.results[i]);txt+=a.text;lastA=a;}
+      txt=txt.trim();var lastFin=e.results[e.results.length-1];
+      if(txt&&lastFin.isFinal){var c=lastA?lastA.conf:0;if(c&&c<.35){addLog('WARN','语音识别置信度偏低，已忽略');return;}setListening(false);handleCommand(txt);}
+    };
+    recog.onerror=function(ev){var er=ev&&ev.error||'unknown';addLog('WARN','语音识别失败：'+er);if(['not-allowed','service-not-allowed','audio-capture','network'].indexOf(er)>=0)setListening(false);};
+    recog.onend=function(){if(listening)setTimeout(function(){if(listening&&recog){try{recog.start();}catch(e){}}},250);};
+    recog.start();
+  }catch(e){recog=null;addLog('WARN','无法启动浏览器语音识别');setListening(false);}
+}
+function stopRecognition(){ try{ recog && recog.stop(); }catch(e){} recog=null; clearTimeout(listenTimer); }
+
+/* ================= 语音合成（JARVIS 语音应答） ================= */
+let zhVoice=null;
+function pickVoice(){
+  if(!('speechSynthesis' in window)) return;
+  const vs=speechSynthesis.getVoices();
+  zhVoice = vs.find(v=>/zh|cmn|Chinese/i.test(v.lang)) || vs.find(v=>/zh/i.test(v.name)) || null;
+}
+if('speechSynthesis' in window){ speechSynthesis.onvoiceschanged=pickVoice; pickVoice(); }
+let ttsAudio=null; let ttsEndedAt=0; let ttsSpeaking=false; let speakSafety=null;
+function browserSpeak(t, language){
+  if(!('speechSynthesis' in window)) return;
+  lastSpoken=String(t||'');
+  try{ ttsSpeaking=true; speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(t); u.lang=language||(LANG==='en'?'en-US':'zh-CN'); const voices=speechSynthesis.getVoices(); const preferred=voices.find(v=>u.lang.indexOf('en')===0?/^en/i.test(v.lang):(/zh|cmn|Chinese/i.test(v.lang))); if(preferred)u.voice=preferred; u.rate=.9; u.pitch=.7; u.volume=1; u.onend=function(){ ttsEndedAt=Date.now(); ttsSpeaking=false; clearTimeout(speakSafety); wakeRearm(); }; speechSynthesis.speak(u); }catch(e){}
+}
+function speak(t){
+  if(!t || !String(t).trim()) return;
+  lastSpoken=String(t); ttsSpeaking=true; clearTimeout(speakSafety); speakSafety=setTimeout(function(){ ttsSpeaking=false; },30000);
+  fetch(BRIDGE+'/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:String(t), lang:LANG})})
+    .then(function(r){ if(!r.ok) throw 0; return r.arrayBuffer(); })
+    .then(function(buf){
+      var blob=new Blob([buf],{type:'audio/mpeg'});
+      var url=URL.createObjectURL(blob);
+      if(ttsAudio){ try{ ttsAudio.pause(); }catch(e){} }
+      ttsAudio=new Audio(url);
+      ttsAudio.play().catch(function(){ browserSpeak(t); });
+      ttsAudio.onended=function(){ ttsEndedAt=Date.now(); ttsSpeaking=false; clearTimeout(speakSafety); URL.revokeObjectURL(url); wakeRearm(); };
+    })
+    .catch(function(){ browserSpeak(t); });
+}
+
+/* ================= 本地桥接（执行本机操作） ================= */
+const BRIDGE='http://127.0.0.1:8765';
+let bridgeOnline=false;
+function setBridge(on){
+  refreshStatusCards();
+  var sb=document.getElementById('settingsBridge'); if(sb) sb.textContent=on?'在线':'离线';
+  const c=$('#bridgeChip'); if(c){
+    c.querySelector('i').style.background = on?'var(--ok)':'var(--red)';
+    c.querySelector('i').style.boxShadow = '0 0 8px '+(on?'var(--ok)':'var(--red)');
+    c.lastChild.textContent = on?T('bridgeOn'):T('bridgeOff');
+  }
+  const w=$('#bridgeWarn'); if(w){ w.classList.toggle('show', !on); }
+}
+function checkBridge(){
+  fetch(BRIDGE+'/ping',{cache:'no-store'})
+    .then(r=>r.json()).then(()=>{ bridgeOnline=true; setBridge(true); })
+    .catch(()=>{ bridgeOnline=false; setBridge(false); });
+}
+function bridgeExec(body){
+  return fetch(BRIDGE+'/exec',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(r=>r.json()).catch(()=>({ok:false,msg:'桥接未连接 — 请先运行 start_jarvis.bat'}));
+}
+
+/* ================= 意图识别 ================= */
+const APP_RE=/微信|百度网盘|豆包|doubao|edge|浏览器|记事本|计算器|画图|文件管理器|设置|命令提示符|wechat|notepad|calc|explorer|mspaint|browser|calculator|paint|settings|file explorer|command prompt/i;
+
+/* ================= 桌面智能体（一句话 → 自动拆解多步任务） ================= */
+let agentChatPending=null, agentRunning=false;
+const AGENT_RE=/(然后|接着|顺便|依次|先.*再|帮我|任务|步骤|流程|自动化|一整套|一键)/;
+function bridgePlan(body){
+  return fetch(BRIDGE+'/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(r=>r.json()).catch(()=>({ok:false,msg:'桥接未连接 — 请先运行 start_jarvis.bat'}));
+}
+function setTask(el,state,label,pct,eta){
+  refreshStatusCards();
+  if(!el) return;
+  el.classList.remove('run','done','warn','queue');
+  el.classList.add(state);
+  var bar=el.querySelector('.bar i');
+  if(bar){ bar.style.animation='none'; if(pct!=null) bar.style.width=pct+'%'; }
+  var ts=el.querySelector('.tstate'); if(ts&&label) ts.textContent=label;
+  var pc=el.querySelector('.pct'); if(pc&&pct!=null) pc.textContent=pct+'%';
+  var et=el.querySelector('.eta'); if(et&&eta!=null) et.textContent=eta;
+  refreshStatusCards();
+}
+function runAgent(text){
+  if(agentRunning){ addLog('WARN',T('agentBusy')); speak(T('agentBusy')); return; }
+  agentRunning=true;
+  const head=addQuickTask('任务编排：'+text,'run');
+  setTask(head,'run','规划中',10,'推理中');
+  addLog('EXEC',T('agentStart'));
+  $('#coreState').textContent='任务编排中 · planning';
+  bridgePlan({text:text, lang:LANG}).then(function(j){
+    if(!j.ok){
+      setTask(head,'warn','规划失败',100,'终止');
+      addLog('WARN','规划失败：'+(j.msg||''));
+      speak(T('agentPlanFail'));
+      agentRunning=false; $('#coreState').textContent='待命 · standby';
+      return;
+    }
+    const plan=j.msg||{}; const steps=plan.steps||[];
+    addLog('OK','任务《'+(plan.title||'智能任务')+'》已拆解为 '+steps.length+' 步');
+    setTask(head,'run',plan.title||'执行中',20,'执行中');
+    const els=[];
+    steps.forEach(function(s,i){
+      const e=addQuickTask((i+1)+'. '+(s.say||s.action||''),'queue');
+      setTask(e,'queue','排队',0,'第 '+(i+1)+' 步');
+      els.push({el:e,step:s});
+    });
+    let idx=0;
+    function next(){
+      if(idx>=els.length){
+        agentRunning=false;
+        setTask(head,'done','已完成',100,'全部完成');
+        addLog('OK','智能体任务全部完成 ✓');
+        speak(T('agentDone'));
+        $('#coreState').textContent='待命 · standby';
+        return;
+      }
+      const cur=els[idx], s=cur.step||{};
+      setTask(cur.el,'run','进行中',55,'执行中');
+      addLog('EXEC','步骤 '+(idx+1)+'/'+els.length+'：'+(s.say||s.action||''));
+      if(s.say) speak(s.say);
+      blip(920,.08,'sine',.02);
+      const done=function(okFlag,tail){
+        setTask(cur.el, okFlag?'done':'warn', okFlag?'已完成':'需注意', 100, tail||(okFlag?'已完成':'需注意'));
+        idx++; setTimeout(next, 620);
+      };
+      const act=(s.action||'').toLowerCase();
+      if(act==='open'){
+        bridgeExec({intent:'open',app:s.app||''}).then(function(r){ addLog(r.ok?'OK':'WARN','→ '+(r.msg||'')); done(r.ok, r.ok?'已启动':'未找到'); });
+      } else if(act==='web'){
+        bridgeExec({intent:'web',query:s.query||''}).then(function(r){ addLog(r.ok?'OK':'WARN','→ '+(r.msg||'')); done(r.ok); });
+      } else if(act==='file'){
+        if((s.op||'').toLowerCase()==='delete' && !window.confirm('此任务将删除文件或文件夹：'+(s.path||s.src||'')+'。确认继续吗？')){ addLog('WARN','用户取消了删除操作'); done(false,'已取消'); return; }
+        bridgeExec({intent:'file',op:s.op||'',path:s.path||s.src||'',target:s.target||s.dest||''}).then(function(r){ addLog(r.ok?'OK':'WARN','文件 '+(r.msg||'')); done(r.ok, r.ok?'完成':'失败'); });
+      } else if(act==='word'){
+        bridgeExec({intent:'word',text:s.content||s.text||'',filename:s.filename||'',title:s.title||''}).then(function(r){ addLog(r.ok?'OK':'WARN','Word '+(r.msg||'')); done(r.ok, r.ok?'完成':'失败'); });
+      } else if(act==='chat'){
+        if(ws && ws.readyState===WebSocket.OPEN){
+          addLog('DATA','→ 请求智能体生成内容');
+          agentChatPending=done; aiNode=null; ws.send(JSON.stringify({text:s.text||s.say||''}));
+        } else { addLog('WARN','→ 对话通道未连接，跳过'); done(false,'跳过'); }
+      } else {
+        addLog('WARN','未执行未知任务动作：'+act); done(false,'不支持');
+      }
+    }
+    next();
+  });
+}
+function parseIntent(text){
+  const t=text.trim();
+  if(/(?:新建|创建|生成|create|make).{0,16}(?:文档|word|docx|document)|(?:文档|document).{0,16}(?:新建|创建|生成)/i.test(t)) return {intent:'word',text:'',filename:''};
+  if(AGENT_RE.test(t)) return {intent:'agent'};
+  if(APP_RE.test(t)){
+    const m=t.match(/(?:打开|启动|运行|开启|launch|open)\s*[:：]?\s*([一-龥A-Za-z ]+?)/i);
+    const app = m ? m[1] : t.replace(/(?:打开|启动|运行|开启|launch|open)\s*[:：]?/i,'').trim();
+    return {intent:'open', app:app};
+  }
+  if(/(网页|搜索|上网|打开网站|browse|search|google|百度)/i.test(t)){
+    const q=t.replace(/(?:帮我|请|帮我打开|打开|搜索|上网|浏览|网页|browse|search|google|百度)\s*[:：]?/ig,'').trim();
+    return {intent:'web', query:q};
+  }
+  if(/(现在|几点|时间|time|clock)/i.test(t)) return {intent:'time'};
+  if(/(你好|在吗|你是谁|hi|hello|嗨|you are)/i.test(t)) return {intent:'greet'};
+  var _om=t.match(/^\s*(?:打开|启动|运行|开启|open|launch|run)\s*[:：]?\s*([^\s]{1,16})\s*$/i);
+  if(_om) return {intent:'open', app:_om[1]};
+  if(/word|写word|在word|创建word|写一个word|docx|文档存储/.test(t)) return {intent:'word',content:t};
+  return {intent:'chat'};
+}
+
+function addQuickTask(name,state){
+  const id='TSK-'+(4422+Math.floor(Math.random()*70));
+  const el=document.createElement('div'); el.className='task '+state;
+  const row=document.createElement('div');row.className='trow';
+  const tid=document.createElement('span');tid.className='tid';tid.textContent=id;
+  const title=document.createElement('span');title.className='tname';const taskName=String(name==null?'':name);title.textContent=taskName.length>18?taskName.slice(0,18)+'…':taskName;
+  const status=document.createElement('span');status.className='tstate';status.textContent=state==='run'?'进行中':(state==='done'?'已完成':'需注意');
+  row.append(tid,title,status);
+  const bar=document.createElement('div');bar.className='bar';const fill=document.createElement('i');fill.style.width='0%';bar.appendChild(fill);
+  const meta=document.createElement('div');meta.className='tmeta';const pct=document.createElement('span');pct.className='pct';pct.textContent='0%';const eta=document.createElement('span');eta.className='eta';eta.textContent='ETA --';meta.append(pct,eta);
+  el.append(row,bar,meta);taskEl.prepend(el);refreshStatusCards();return el;
+}
+
+/* ====== DeepSeek 实时对话（WebSocket） ====== */
+(function(){ var s=document.createElement('style'); s.textContent='.ln.YOU .lv{color:#39e8ff;background:rgba(57,232,255,.16)} .ln.AI .lv{color:#17ffc6;background:rgba(23,255,198,.16)} .ln.AI .msg{color:#bdfff0}'; document.head.appendChild(s); })();
+const WS_URL='ws://127.0.0.1:8767/ws';
+let ws=null, aiNode=null, wsTry=0;
+function connectWS(){
+  try{
+    ws=new WebSocket(WS_URL);
+    ws.onopen=function(){ wsTry=0; addLog('OK','DeepSeek 智能体已接入 · 对话通道开启'); };
+    ws.onmessage=function(e){
+      var m; try{ m=JSON.parse(e.data); }catch(_){ return; }
+      if(m.type==='text'){ if(m.kind==='translate'){ _trBuf=[]; trShow(m.delta); } else { _chatBuf=[]; _chatText=''; aiSay(m.delta); } }
+      else if(m.type==='audio'){ playAudio(m.data); }
+      else if(m.type==='error'){ if(m.kind==='translate'){ addLog('WARN','传译错误：'+(m.msg||'')); trResumeSoon(); return; } aiEnd(); addLog('WARN','智能体错误：'+(m.msg||'')); if(/402/.test(m.msg||'')) speak('账号余额不足，请到平台充值后重试'); else if(/401/.test(m.msg||'')) speak('API Key 无效，请检查'); else if(/429/.test(m.msg||'')) speak('请求过于频繁，请稍后再试'); else if(/网络/.test(m.msg||'')) speak('网络不可达，请检查连接'); else speak('智能体暂时无法响应'); }
+      else if(m.type==='done'){
+        if(m.kind==='translate'){
+          trDone(); flushTrAudio();
+          // 音频播完（队列最后一片）→ 续听
+          if(trDir){
+            clearTimeout(trResumeT);
+            trResumeT=setTimeout(function _trResume(){
+              if(!trDir) return;
+              trStartRecog();
+              if(trDir && !trRecog){ clearTimeout(trResumeT); trResumeT=setTimeout(_trResume, 400); }
+            }, 1500);
+
+          }
+        } else {
+          aiEnd(); flushChatAudio();
+          if(agentChatPending){ var _af=agentChatPending; agentChatPending=null; _af(true); }
+        }
+      }
+    };
+    ws.onclose=function(){ ws=null; refreshStatusCards(); if(wsTry<6){ wsTry++; setTimeout(connectWS,2500); } };
+    ws.onerror=function(){ try{ ws.close(); }catch(_){} };
+  }catch(e){ setTimeout(connectWS,3000); }
+}
+function aiSay(delta){
+  _chatText+=delta;
+  if(!aiNode){ addLog('AI',''); aiNode=logEl.lastChild.querySelector('.msg'); }
+  aiNode.textContent+=delta;
+  if(!logPaused) logEl.scrollTop=logEl.scrollHeight;
+}
+function aiEnd(){ aiNode=null; }
+ function playAudio(b64){
+  if(typeof trDir!=='undefined' && trDir){ trPlay(b64); return; }
+  // buffer whole sentence, flush on done as one MP3 (fixes EN no-sound)
+  try{
+    var bin=atob(b64), len=bin.length, arr=new Uint8Array(len), i;
+    for(i=0;i<len;i++) arr[i]=bin.charCodeAt(i);
+    _chatBuf.push(arr);
+  }catch(e){}
+}
+var _chatBuf=[], _trBuf=[], _chatText='';
+function flushChatAudio(){
+  if(!_chatBuf.length){if(_chatText)browserSpeak(_chatText);_chatText='';return;}
+  try{
+    var blob=new Blob(_chatBuf,{type:'audio/mpeg'}), url=URL.createObjectURL(blob);
+    var a=new Audio(url);
+    _chatBuf=[];
+    ttsSpeaking=true;
+    a.onended=function(){ URL.revokeObjectURL(url); ttsSpeaking=false; ttsEndedAt=Date.now(); wakeRearm(); };
+    a.onerror=function(){ URL.revokeObjectURL(url); ttsSpeaking=false; browserSpeak(_chatText); wakeRearm(); };
+    a.play().catch(function(){ URL.revokeObjectURL(url); ttsSpeaking=false; browserSpeak(_chatText); wakeRearm(); });
+  }catch(e){ ttsSpeaking=false; browserSpeak(_chatText); }
+  _chatText='';
+}
+
+function handleCommand(text){
+  text=text.trim(); if(!text) return;
+  dEl.textContent='正在处理：'+text;
+  addLog('YOU','你：'+text);
+  addLog('DATA','识别结果：「'+text+'」');
+  blip(1040,.1,'triangle',.03);
+  const it=parseIntent(text);
+  $('#coreState').textContent='对话中 · speaking';
+
+  if(it.intent==='time'){
+    const d=new Date(); const ans=timeStr();
+    addLog('OK','应答（本地）：'+ans); speak(ans); return;
+  }
+  if(it.intent==='agent'){ runAgent(text); return; }
+  if(it.intent==='word'){
+    const tk=addQuickTask('创建 Word 文档','run'); speak('正在桌面创建 Word 文档');
+    bridgeExec({intent:'word',text:it.text||'',filename:it.filename||''}).then(function(j){ addLog(j.ok?'OK':'WARN',j.msg||''); tk.classList.remove('run'); tk.classList.add(j.ok?'done':'warn'); tk.querySelector('.tstate').textContent=j.ok?'已完成':'失败'; tk.querySelector('.pct').textContent=j.ok?'100%':'0%'; tk.querySelector('.eta').textContent=j.ok?'已保存':'未完成'; speak(j.ok?'Word 文档已创建到桌面':(j.msg||'创建失败')); }); return;
+  }
+  if(it.intent==='greet'){
+    const ans=T('greetAns');
+    addLog('OK','应答（本地）：'+ans); speak(ans); return;
+  }
+  if(it.intent==='web'){
+    addLog('EXEC',(LANG==='en'?'Opening web: ':'打开网页：')+it.query); speak(T('webSay'));
+    bridgeExec({intent:'web', query:it.query}).then(j=>addLog(j.ok?'OK':'WARN','网页桥接：'+j.msg)); return;
+  }
+  if(it.intent==='open'){
+    addLog('EXEC',(LANG==='en'?'Request open app: ':'请求打开应用：')+it.app);
+    const tk=addQuickTask('启动 '+it.app,'run');
+    speak(T('openSay')+it.app);
+    bridgeExec({intent:'open', app:it.app}).then(j=>{
+      addLog(j.ok?'OK':'WARN','桥接返回：'+j.msg);
+      if(j.ok){ tk.classList.remove('run'); tk.classList.add('done'); tk.querySelector('.tstate').textContent='已完成'; tk.querySelector('.pct').textContent='100%'; tk.querySelector('.eta').textContent='同步完成'; }
+      else { tk.querySelector('.tstate').textContent='未找到'; speak(j.msg); }
+    });
+    return;
+  }
+  if(ws && ws.readyState===WebSocket.OPEN){
+    addLog('DATA','已转发至 DeepSeek 智能体 · 等待应答…');
+    aiNode=null; ws.send(JSON.stringify({text:text, lang:LANG}));
+  } else {
+    const ans=LANG==='en'?'AI service is offline. Check the network and model service settings.':'AI 服务当前未连接，请检查网络和模型服务配置。';
+    addLog('WARN',ans); speak(ans);
+  }
+}
+
+
+micBtn.addEventListener('click',()=>setWake(!wakeMode));
+window.addEventListener('keydown',e=>{
+  if(e.code==='Space' && !e.repeat){ e.preventDefault(); setWake(!wakeMode); }
+});
+
+function setupNavigation(){
+  var deck=document.getElementById('deck');
+  document.querySelectorAll('.nav-tab').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var view=btn.getAttribute('data-view');
+      if(view==='settings'){ var dlg=document.getElementById('settingsDialog'); if(dlg&&dlg.showModal) dlg.showModal(); return; }
+      deck.classList.remove('view-analysis','view-control','view-logs');
+      if(view!=='system') deck.classList.add('view-'+view);
+      document.querySelectorAll('.nav-tab').forEach(function(x){x.classList.toggle('active',x===btn);});
+      if(view==='logs'){var l=document.getElementById('log');if(l)l.scrollTop=l.scrollHeight;}
+    });
+  });
+  var dlg=document.getElementById('settingsDialog');
+  document.getElementById('settingsClose').addEventListener('click',function(){dlg.close();});
+  document.getElementById('settingsLanguage').addEventListener('click',toggleLang);
+  document.getElementById('settingsTranslate').addEventListener('click',trToggle);
+  document.getElementById('settingsWake').addEventListener('click',function(){setWake(!wakeMode);});
+  document.getElementById('settingsSpeech').textContent=SR?'可用':'当前浏览器不支持';
+}
+/* ================= 启动 ================= */
+resize();
+function bootDone(){
+  setupNavigation();
+  refreshStatusCards();
+  $('#boot').classList.add('gone');
+  $('#deck').classList.add('on');
+  setTimeout(()=>{ const b=$('#boot'); b && b.remove(); },800);
+  setTimeout(()=>{
+    addLog('INFO', T('boot1'));
+    addLog('OK','控制台界面就绪');
+    addLog('INFO','语音与 AI 通道正在连接…');
+    addLog('EXEC', T('boot4'));
+    addLog('INFO', T('boot5'));
+    applyLang(); wakePrompt();
+    addLog('INFO','本机桥接待命 · 127.0.0.1:8765');
+    /* 安全上下文检测：file:// 下 Web Speech API 无法调用麦克风 */
+    if(location.protocol==='file:'){
+      addLog('WARN','检测到 file:// 打开 → 语音识别将被浏览器禁用');
+      addLog('WARN','请改用 http://127.0.0.1:8765/ 打开（运行 start_jarvis.bat 会自动打开）');
+    } else if(!SR){
+      addLog('WARN','当前浏览器不支持语音识别（需用最新版 Chrome / Edge）');
+    }
+    checkBridge();
+    connectWS();
+    setInterval(checkBridge,4000);
+  },420);
+  requestAnimationFrame(loop);
+}
+setTimeout(bootDone,2300);
+
+
+
+</script>
+</body>
+</html>
