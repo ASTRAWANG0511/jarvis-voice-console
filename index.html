@@ -1066,8 +1066,37 @@ function setWake(on){
   }
   wakePrompt();
 }
+let localVoiceStream=null, localVoiceRecorder=null, localVoiceActive=false;
+function startLocalWake(){
+  if(localVoiceActive||!wakeMode) return;
+  if(wakeRecog){try{wakeRecog.onend=null;wakeRecog.stop();}catch(e){}wakeRecog=null;}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){addLog('WARN','此浏览器无法访问麦克风录音');return;}
+  localVoiceActive=true;
+  navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
+    if(!wakeMode){stream.getTracks().forEach(function(t){t.stop();});localVoiceActive=false;return;}
+    localVoiceStream=stream;
+    addLog('INFO','已切换到网页麦克风转写通道');
+    localWakeChunk();
+  }).catch(function(e){localVoiceActive=false;addLog('WARN','麦克风权限不可用：'+(e&&e.name||'unknown'));});
+}
+function localWakeChunk(){
+  if(!wakeMode||!localVoiceActive||!localVoiceStream)return;
+  var chunks=[], mime=MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?'audio/webm;codecs=opus':'audio/webm';
+  try{
+    localVoiceRecorder=new MediaRecorder(localVoiceStream,{mimeType:mime});
+    localVoiceRecorder.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data);};
+    localVoiceRecorder.onstop=function(){
+      localVoiceRecorder=null;
+      var blob=new Blob(chunks,{type:'audio/webm'});chunks=[];
+      if(blob.size>1200){fetch(BRIDGE+'/transcribe?lang='+encodeURIComponent(LANG),{method:'POST',headers:{'Content-Type':'audio/webm'},body:blob}).then(function(r){return r.json();}).then(function(j){if(j.ok&&j.text){var alt={transcript:j.text,confidence:.75},res=[alt];res.isFinal=true;onWake({resultIndex:0,results:[res]});}else if(j.error){addLog('WARN','在线语音转写失败：'+j.error);}}).catch(function(){addLog('WARN','本机代理或在线转写服务不可用');}).finally(function(){if(wakeMode&&localVoiceActive)setTimeout(localWakeChunk,200);});}
+      else if(wakeMode&&localVoiceActive)setTimeout(localWakeChunk,200);
+    };
+    localVoiceRecorder.start();
+    setTimeout(function(){if(localVoiceRecorder&&localVoiceRecorder.state==='recording')localVoiceRecorder.stop();},4200);
+  }catch(e){addLog('WARN','无法开始麦克风录音：'+(e&&e.message||''));localVoiceActive=false;}
+}
 function startWake(){
-  if(!SR){ addLog('WARN','此浏览器不支持语音唤醒，请使用最新版 Edge 或 Chrome'); setWake(false); return; }
+  if(!SR){ startLocalWake(); return; }
   if(wakeRecog) return;
   try{
     wakeRecog=new SR();
@@ -1084,15 +1113,20 @@ function startWake(){
           addLog('WARN','未检测到麦克风设备，请检查麦克风是否连接并被系统启用');
           try{ setWake(false); }catch(_){}
         } else if(er==='network'){
-          addLog('WARN','语音识别需要联网（Chrome 在线识别），请检查网络');
+          addLog('WARN','浏览器语音服务不可达，切换到网页麦克风转写'); startLocalWake();
         }
       }
     };
-    wakeRecog.onend=function(){ if(wakeMode){ clearTimeout(wakeTimer); wakeTimer=setTimeout(function(){ try{ wakeRecog && wakeRecog.start(); }catch(e){} },120); } };
+    wakeRecog.onend=function(){ if(wakeMode&&!localVoiceActive){ clearTimeout(wakeTimer); wakeTimer=setTimeout(function(){ try{ wakeRecog && wakeRecog.start(); }catch(e){} },120); } };
     wakeRecog.start();
   }catch(e){ wakeRecog=null; }
 }
-function stopWake(){ try{ wakeRecog && wakeRecog.stop(); }catch(e){} wakeRecog=null; clearTimeout(wakeTimer); }
+function stopWake(){
+  try{ wakeRecog && wakeRecog.stop(); }catch(e){}
+  wakeRecog=null;clearTimeout(wakeTimer);localVoiceActive=false;
+  if(localVoiceRecorder&&localVoiceRecorder.state==='recording'){try{localVoiceRecorder.stop();}catch(e){}}
+  if(localVoiceStream){localVoiceStream.getTracks().forEach(function(t){t.stop();});localVoiceStream=null;}
+}
 function onWake(e){
   if(wakeBusy) return;
   if(ttsSpeaking || Date.now()-ttsEndedAt<650) return;

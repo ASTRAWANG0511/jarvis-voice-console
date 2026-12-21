@@ -2,4 +2,6 @@
 
 Public page: https://astrawang0511.github.io/jarvis-voice-console/
 
-This repository contains the static GitHub Pages frontend. The page does not contain AI credentials. AI requests and desktop actions use the companion bridge running on the computer that opens the page. The bridge must be running locally for those features.
+The browser mic is used for voice commands. When browser speech recognition is unavailable, the page records audio and sends it to the local J.A.R.V.I.S. bridge for transcription through the configured OpenAI compatible API. The bridge must be running on the computer to control it.
+
+The static page does not contain the API key.
